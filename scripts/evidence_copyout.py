@@ -48,7 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 CLIENT_DIR = os.path.join(ROOT, 'tools', 'evidence-store-client')
 # Re-vendored 2026-11-25 from evidence-store-client e7aa774 (integrate/evidence-api-2026-11-24).
-CLIENT_TREE_SHA256 = '43852cb4c3678488a12144fcd223a86a0b337bed79e3317e3893b7f888859c4c'
+CLIENT_TREE_SHA256 = 'ecf5c24db6d426e3e655ce8a65b245e08cb8bf02d1565a4c02dd0e4c6339d447'
 TOOL = 'kit'
 SCANS, GATES = 'cicd-kit-scans', 'cicd-kit-gates'
 

@@ -18,8 +18,8 @@ nothing in an application repository changes.
 
 Blob path: `<layer>/<owner>/<repo>/runs/<run-id>-<attempt>/<artifact>/<file>`, a receipt beside every
 file and a manifest per artifact (the evidence-store client, vendored at `tools/evidence-store-client`,
-tree hash `43852cb4c3678488a12144fcd223a86a0b337bed79e3317e3893b7f888859c4c`, re-vendored 2026-11-25 from
-evidence-store-client `e7aa774`). The release record is a
+tree hash `ecf5c24db6d426e3e655ce8a65b245e08cb8bf02d1565a4c02dd0e4c6339d447`, re-vendored 2026-12-01 from
+evidence-store-client `5dbb0c3`, which adds only a contract fixture and test over `1ea98f4`). The release record is a
 GitHub deployment, not an artifact, and is not copied by this job (it would need Deployments: read).
 
 ## Transport: the kit's own evidence API app (owner decisions 2026-11-24)

@@ -19,8 +19,8 @@ import yaml
 
 # An expired deferral blocks only a release and a change that touches what it covers (owner ruling
 # 2026-12-01); scripts/acceptance_scope.py decides it, for this file and validate-scanners.yml alike.
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
-import acceptance_scope as A  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _acceptance import A  # noqa: E402
 
 
 def deferral_scope(cap: str, d: dict) -> list[str]:
@@ -1163,8 +1163,8 @@ def main() -> int:
     today = A.today(a.today)
     # A release unless the run says it is a change (ACCEPTANCE_MODE=change, set by self-test from the
     # event); the change's files come from ACCEPTANCE_CHANGED, and an unreadable list touches all.
-    mode = os.environ.get("ACCEPTANCE_MODE") or A.RELEASE
-    changed = A.read_changed(os.environ.get("ACCEPTANCE_CHANGED"))
+    # (ACCEPTANCE_MODE / ACCEPTANCE_CHANGED when set; else the GitHub event; else a release.)
+    mode, changed = A.run_context()
 
     arts, _ = discover()
     blocking: list[str] = []      # act now

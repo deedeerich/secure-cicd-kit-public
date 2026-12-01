@@ -393,7 +393,11 @@ def check_tree(root):
         p = norm_path(s.get('path'))
         if s.get('runtime_generated'):
             sub = p.split('tests/consumer-fixture/full/', 1)[-1]
-            if ('add("%s"' % sub) not in gen_text:
+            # A seed written by a generator FUNCTION rather than add() (the depcheck JAR, R-48) names the
+            # function in `generator_function`; that function and the file's quoted name must still be there.
+            fn = s.get('generator_function')
+            by_fn = bool(fn) and ('def %s(' % fn) in gen_text and ('"%s"' % sub.rsplit('/', 1)[-1]) in gen_text
+            if ('add("%s"' % sub) not in gen_text and not by_fn:
                 fails.append('T6 %s is listed as generated at run time, but %s no longer writes %s'
                              % (s.get('id'), generator_rel, sub))
             continue

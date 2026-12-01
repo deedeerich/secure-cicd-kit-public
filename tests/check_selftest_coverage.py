@@ -104,8 +104,17 @@ def schedule_opt_in(doc, rx=None):
     return bool(gated)
 
 
-def deferral_problem(d, today):
-    """-> None when `d` is a complete deferral that has not expired on `today`, else why not."""
+# Expired entries outside the run's change (KDEC-076 M2): reported as warnings by main(), never failed.
+WARNINGS = []
+STRICT = ('release', None)
+
+
+def deferral_problem(d, today, scope=None, ctx=STRICT, label=''):
+    """-> None when `d` is a complete deferral that has not expired on `today`, else why not. EXPIRED is
+    decided per run (owner ruling 2026-12-01; scripts/acceptance_scope.py): with a `scope` and a run
+    context `ctx` = (mode, changed), an expired entry outside the change is a WARNING (None returned,
+    the warning kept in WARNINGS); at a release, inside its scope, or with no scope it is refused. The
+    default context is a release, so every seeded or fixture call stays strict."""
     if d is None:
         return 'no deferral'
     missing = [k for k in ('reason', 'owner', 'proves', 'expires') if not d.get(k)]
@@ -116,7 +125,12 @@ def deferral_problem(d, today):
     except ValueError:
         return 'deferral expiry unreadable (%r)' % d['expires']
     if exp < today:
-        return 'deferral EXPIRED %s' % exp
+        from _acceptance import A
+        v, why = A.verdict(exp, today, ctx[0], scope, ctx[1])
+        if v == A.EXPIRED_WARN:
+            WARNINGS.append('%s deferral EXPIRED %s: %s' % (label, exp, why))
+            return None
+        return 'deferral EXPIRED %s (%s)' % (exp, why)
     return None
 
 
@@ -167,7 +181,11 @@ UNWIRED = {
                   '.github/harness-pair.json commit to the merged harness commit (40-hex). When a '
                   'kit-harness-pair run on the default branch shows the pair PASS, delete this entry and '
                   'add a census line for the hosted run. Steps: docs/operations/HARNESS_PAIR_HOSTED.md',
-        'expires': '2026-12-31'},
+        'expires': '2026-12-31',
+        # What it applies to (KDEC-076 M2): expired, it blocks a release and a change touching these (and the
+        # proof itself), and only warns on any other change.
+        'scope': ['.github/workflows/kit-harness-pair.yml', '.github/harness-pair.json',
+                  'scripts/harness_pair_gate.py', 'docs/operations/HARNESS_PAIR_HOSTED.md']},
 }
 # A line that RUNS it: not a comment (the lookahead anchors at the line start, so leading blanks
 # cannot be backtracked into satisfying it), naming python, then the path.
@@ -182,7 +200,7 @@ def _hay(root):
     return out
 
 
-def proof_census(root, today, runtime=None, unwired=None):
+def proof_census(root, today, runtime=None, unwired=None, ctx=STRICT):
     """-> (problems, counts). A problem is a proof no workflow runs that nothing accounts for, or an
     UNWIRED entry that has expired or is no longer needed."""
     runtime = RUNTIME_TOOLS if runtime is None else runtime
@@ -203,7 +221,9 @@ def proof_census(root, today, runtime=None, unwired=None):
             counts['runtime'] += 1
             continue
         if b in unwired:
-            why = deferral_problem(dict(unwired[b], proves=unwired[b].get('closes')), today)
+            why = deferral_problem(dict(unwired[b], proves=unwired[b].get('closes')), today,
+                                   ['tests/' + b] + list(unwired[b].get('scope') or []), ctx,
+                                   'UNWIRED tests/%s' % b)
             if why:
                 problems.append('tests/%s is run by no workflow and its UNWIRED entry is not in '
                                 'force: %s' % (b, why))
@@ -240,9 +260,9 @@ def parse_args(argv):
 def main():
     a = parse_args(sys.argv[1:])
     # TODAY IS AN INPUT (KDEC-076): --today, else KIT_TODAY, else the UTC date.
-    sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'scripts'))
-    import acceptance_scope
-    today = acceptance_scope.today(a.today)
+    from _acceptance import A
+    today = A.today(a.today)
+    ctx = A.run_context()
     try:
         import yaml
     except ImportError:
@@ -305,7 +325,9 @@ def main():
         deferred_artifacts, refused = set(), {}
         for artifact, caps in R.CAPABILITY_REGISTRY.items():
             for c in caps:
-                why = deferral_problem(R.DEFERRALS.get(c), today)
+                why = deferral_problem(R.DEFERRALS.get(c), today,
+                                       R.deferral_scope(c, R.DEFERRALS[c]) if c in R.DEFERRALS else None, ctx,
+                                       'capability `%s`' % c)
                 if why is None:
                     deferred_artifacts.add(artifact)
                     break
@@ -340,7 +362,7 @@ def main():
 
     proof_problems = []
     if not a.workflows_only:
-        proof_problems, pc = proof_census(ROOT, today)
+        proof_problems, pc = proof_census(ROOT, today, ctx=ctx)
         print('\n=== which proofs a workflow actually runs (G-03) ===')
         print('  run by a workflow: %d   runtime tools: %d   unwired under a dated entry: %d'
               % (pc['run'], pc['runtime'], pc['unwired']))
@@ -348,6 +370,8 @@ def main():
             print('  UNWIRED %-40s until %s -- %s' % (b, e['expires'], e['owner']))
 
     print('\n' + '=' * 72)
+    for w in sorted(set(WARNINGS)):
+        print('::warning title=Deferral expired (outside the scope of this change)::%s' % w)
     if unaccounted or proof_problems:
         for rel in unaccounted:
             print('FAIL: %s is invoked by nothing and no deferral accounts for it.' % rel)

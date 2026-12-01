@@ -98,9 +98,11 @@ def main():
             if not ok:
                 bad.append('%s: want %s named, got %s' % (label, want or 'none', problems))
         # The real repository's dated deferrals, on an INJECTED today (KDEC-076): KIT_TODAY, else UTC.
-        sys.path.insert(0, os.path.join(ROOT, 'scripts'))
-        import acceptance_scope
-        problems, counts = census(ROOT, acceptance_scope.today())
+        # and decided per run (KDEC-076 M2): an expired entry outside this change warns.
+        from _acceptance import A
+        problems, counts = census(ROOT, A.today(), ctx=A.run_context())
+        for w in sorted(set(C.WARNINGS)):
+            print('::warning title=Deferral expired (outside the scope of this change)::P7 %s' % w)
         print('  %-32s problems=%d run=%d runtime=%d unwired=%d'
               % ('P7 the real repository', len(problems), counts['run'], counts['runtime'],
                  counts['unwired']))

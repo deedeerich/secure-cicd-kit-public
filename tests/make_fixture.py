@@ -438,10 +438,57 @@ add("infra/Dockerfile", """
     """, "iac:dockerfile", tool="trivy-iac")
 
 
+# ---------------------------------------------------------------- depcheck seed (R-48, KDEC-076 M1)
+# Dependency-Check's CLI reads no dependencies from a standalone pom.xml (lane L-NV, 2026-10-21), so
+# java/pom.xml above seeds nothing IT can detect. It does read a JAR's Maven coordinates. This seed is
+# a CODE-FREE JAR: only a manifest and log4j-core 2.14.1's coordinates (pom.properties, pom.xml) -- no
+# class file, nothing that can execute -- with fixed timestamps, so its bytes never move. Written only
+# by validate-scanners.yml's depcheck leg (`--depcheck-seed fixture/java/lib`), not into the shared
+# fixture, so no other probe's result changes. Registered in tests/negative-test-manifest.json as
+# "depcheck-seed/log4j-core-2.14.1.jar"; proved by tests/prove_depcheck_jar_seed.py.
+DEPCHECK_SEED = "log4j-core-2.14.1.jar"
+_COORD = "META-INF/maven/org.apache.logging.log4j/log4j-core/"
+
+
+def write_depcheck_seed(out_dir: str) -> Path:
+    import zipfile
+    d = Path(out_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    jar = d / DEPCHECK_SEED
+    pom = textwrap.dedent("""\
+        <project xmlns="http://maven.apache.org/POM/4.0.0">
+          <modelVersion>4.0.0</modelVersion>
+          <groupId>org.apache.logging.log4j</groupId>
+          <artifactId>log4j-core</artifactId>
+          <version>2.14.1</version>
+          <name>SYNTHETIC SEED -- coordinates only, no code (tests/make_fixture.py)</name>
+        </project>
+        """)
+    entries = [
+        ("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nCreated-By: tests/make_fixture.py (synthetic seed)\r\n\r\n"),
+        (_COORD + "pom.properties", "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.14.1\n"),
+        (_COORD + "pom.xml", pom),
+    ]
+    with zipfile.ZipFile(jar, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name, body in entries:
+            info = zipfile.ZipInfo(name, date_time=(2021, 12, 10, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            z.writestr(info, body)
+    return jar
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out")
+    ap.add_argument("--depcheck-seed", metavar="DIR",
+                    help="write only the code-free log4j-core 2.14.1 JAR into DIR (the depcheck probe's seed)")
     a = ap.parse_args()
+    if a.depcheck_seed:
+        print(f"depcheck seed written: {write_depcheck_seed(a.depcheck_seed)}")
+        return 0
+    if not a.out:
+        ap.error("--out is required (or --depcheck-seed DIR)")
     root = Path(a.out)
     root.mkdir(parents=True, exist_ok=True)
 

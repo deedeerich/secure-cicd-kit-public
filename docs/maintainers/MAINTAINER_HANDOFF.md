@@ -2,7 +2,7 @@
 
 ```
 As of:     2026-11-25 (the kit revision of KDEC-069 to KDEC-074; dev trunk after the first hosted qualification)
-Read with: .context/products/secure-cicd-kit/current-state.md (the reconciled record), docs/explainer/10-CHANGE-LOG.md
+Read with: .context/products/secure-cicd-kit/current-state.md (the reconciled record; private repository only), docs/explainer/10-CHANGE-LOG.md
 Update:    whenever a release, a hold or the trunk changes. A stale hand-off is worse than none: date every change.
 ```
 
@@ -29,10 +29,10 @@ The kit has **no version string**: a copy is identified by its commit SHA, which
 | Every state word | `assurance-taxonomy.yaml` (`scripts/reconcile_taxonomy.py`) |
 | Every refusal, in plain words | `docs/errors/errors.json` -> `docs/errors/ERRORS.md` and `docs/operations/TROUBLESHOOTING.md` (both generated) |
 | Every file explained | `docs/architecture/code-walkthrough/` (`tests/check_code_walkthrough_coverage.py`) |
-| Decisions, risks, current state | `.context/products/secure-cicd-kit/` (`decisions.md`: the KDEC register; never exported) |
+| Decisions, risks, current state | `.context/products/secure-cicd-kit/` (`decisions.md`: the KDEC register; private repository only, never exported) |
 | Guarded-path change records | `docs/assurance/PROTECTED_CHANGE_LOG.md` (append-only; `scripts/protected_paths.py --check-change`) |
 | How to add or retire anything | `docs/maintainers/EXTENDING_THE_KIT.md`, `docs/maintainers/RETIRING_FROM_THE_KIT.md` |
-| The neutral export | `scripts/export_for_adoption.py` (deny list `scripts/export-deny.txt`, never exported) |
+| The neutral export | `scripts/export_for_adoption.py` (deny list `scripts/export-deny.txt`: private repository only, never exported) |
 
 ## 3. How changes move
 

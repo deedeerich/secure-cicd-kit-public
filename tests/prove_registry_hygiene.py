@@ -46,6 +46,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+from _acceptance import A  # noqa: E402  (KDEC-076: a dated gate's scope)
 
 
 def fresh(name):
@@ -55,14 +56,23 @@ def fresh(name):
 
 
 def run_main(fn, argv):
+    """Run a gate's main() on SEEDED registers as a RELEASE (KDEC-076): a seeded expired entry must be
+    refused whatever change this run is part of, so the run's own scope never excuses it."""
     out = io.StringIO()
-    saved = sys.argv
+    saved, saved_env = sys.argv, {k: os.environ.get(k) for k in ('ACCEPTANCE_MODE', 'ACCEPTANCE_CHANGED')}
     sys.argv = argv
+    os.environ['ACCEPTANCE_MODE'] = 'release'
+    os.environ.pop('ACCEPTANCE_CHANGED', None)
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             rc = fn()
     finally:
         sys.argv = saved
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     return rc, out.getvalue()
 
 
@@ -165,7 +175,13 @@ def h4(bad, today):
             bad.append('H4 exemption %s has an unreadable expiry %r' % (wf, e.get('expires')))
             continue
         if exp < today:
-            bad.append('H4 exemption %s expired %s' % (wf, exp))
+            # The REAL register: an expired exemption blocks a release and a change touching its workflow
+            # (or its `scope`), and warns on any other change (owner ruling 2026-12-01, KDEC-076 M2).
+            v, why = A.decide(exp, today, ['.github/workflows/' + wf] + list(e.get('scope') or []))
+            if v == A.EXPIRED_WARN:
+                print('::warning title=Exemption expired (outside the scope of this change)::H4 %s: %s' % (wf, why))
+            else:
+                bad.append('H4 exemption %s expired %s (%s)' % (wf, exp, why))
 
 
 def main():
@@ -175,10 +191,8 @@ def main():
         print('UNKNOWN: PyYAML unavailable.')
         return 2
     # TODAY IS AN INPUT (KDEC-076): --today, else KIT_TODAY, else the UTC date.
-    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
-    import acceptance_scope
     argv = sys.argv[1:]
-    today = acceptance_scope.today(argv[argv.index('--today') + 1] if '--today' in argv[:-1] else None)
+    today = A.today(argv[argv.index('--today') + 1] if '--today' in argv[:-1] else None)
     bad = []
     h1(bad)
     h2(bad)

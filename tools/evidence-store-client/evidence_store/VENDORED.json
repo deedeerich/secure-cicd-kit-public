@@ -12,7 +12,7 @@
     "evidence_store/publication.py": "2771115cdf9b76a3a21b03e0beaca568247a093b217a77a69340c273b7a191ce",
     "evidence_store/publication/adr.controls-baseline.v1.schema.json": "871c3e007c8d42fc883c91a5ef194eee205228c59cef3d0db38dedc72a07aedd",
     "evidence_store/publication/adr.snapshot.v1.schema.json": "98c07143f11aff9c9bd4f39616638114c9165d8c707769bacdc89c22e5ba1f7b",
-    "evidence_store/publication/harness-run-verification.v1.schema.json": "8c699ca40e5f6d2a361fac2cce73b1a8d9465694b3d4e80b9790a306d81e489a",
+    "evidence_store/publication/harness-run-verification.v1.schema.json": "b5dd4f1160761f3c263341525885ec04eeb016d0066f0540f95a5e0ac0b3964a",
     "evidence_store/publication/index.schema.json": "fa81efb76bf69cdb088bcc30e7ca536204c06d63e1cceaac7d5bf08c7b91096e",
     "evidence_store/publication/kit-deploy-state.1.schema.json": "6873d198d1c8a45dc4fca372e458c2294e9de016e91372cbcd39c6266e763f17",
     "evidence_store/publication/kit-evidence-export.1.schema.json": "bf32a57d19d737d83c6f4811ea214747c0ea75162d9c9110b6a7392f0634942d",
@@ -58,8 +58,8 @@
     "evidence_store/results.py": "273bff87583ed5166c55e88470b2b72852dc4e9ea6b3fea9251590da9ec86073"
   },
   "schema": "evidence-store.vendored/v1",
-  "source_commit": "e7aa7740d66fd8deec46dc2ce284bbaeb948260e",
+  "source_commit": "5dbb0c3923aa7802c24f705740837409ad5ac8cf",
   "tree_form": "sha256 of \"<file sha256> <path>\\n\" lines sorted by path",
-  "tree_sha256": "43852cb4c3678488a12144fcd223a86a0b337bed79e3317e3893b7f888859c4c",
+  "tree_sha256": "ecf5c24db6d426e3e655ce8a65b245e08cb8bf02d1565a4c02dd0e4c6339d447",
   "with_powershell": false
 }

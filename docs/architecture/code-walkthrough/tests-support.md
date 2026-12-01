@@ -14,6 +14,7 @@ Columns:   "called by" = files that run, import, inline or `uses:` it; "proved b
 
 | file | what it does | called by | inputs and outputs | proved by |
 |---|---|---|---|---|
+| `tests/_acceptance.py` | KDEC-076: loads `scripts/acceptance_scope.py` for the dated gates by APPENDING scripts/ to the path, so a copy already on the path (a proof's mutant) wins. | `tests/reconcile_validation.py`, `tests/check_weakening_record.py`, `tests/check_selftest_coverage.py`, `tests/prove_registry_hygiene.py`, `tests/prove_proof_census.py`, `tests/check_doc_currency.py` | exports `A` (the module) | `tests/prove_acceptance_scope.py` |
 | `tests/_composite_expand.py` | Expand a job's `$/` composite steps back into the job, exactly as the runner would see them. | `scripts/trace_assurance_flow.py`, `tests/_scan_step_harness.py`, `tests/_step_harness.py` +22 more | functions: `action_file`, `load_action`, `composite_name`, `expand_step` +8 | `tests/_scan_step_harness.py`, `tests/_step_harness.py`, `tests/check_pinned_installs.py` +17 more |
 | `tests/_deploy_steps.py` | Shared extraction helpers for the deploy-workflow proofs. | `tests/_workflow_runner.py`, `tests/prove_deploy_concurrency.py`, `tests/prove_deploy_gate.py` +9 more | functions: `load`, `job`, `steps`, `step_named` +5 | - |
 | `tests/_docker_step_runner.py` | Run a scanner job's own steps, AS SHIPPED, inside a Linux container (lane L-SCAN-B, KDEC-026). | `tests/prove_cpp_build_aware.py`, `tests/prove_sast_mobile_detects.py` | functions: `docker_ok`, `build_image` | - |

@@ -1182,6 +1182,8 @@ jobs:
           # finding, so a known seed is told from a new alert -- by file, package, pin and advisory id, never by directory.
           python3 scripts/fixture_seeds.py --self-test
           python3 tests/prove_negative_test_manifest.py
+          # The depcheck probe's code-free JAR seed (R-48, KDEC-076 M1): detection is CVE-2021-44228.
+          python3 tests/prove_depcheck_jar_seed.py
           # Every Dependabot-triage job grants what its GitHub calls need (PR #5 on main, 2026-11-06).
           python3 tests/prove_triage_job_permissions.py
           # KDEC-038: SAST (bandit, semgrep, CodeQL) and secret findings are keyed and ticketed: the rule-family
@@ -1765,7 +1767,8 @@ jobs:
           set -uo pipefail
           for arg in "--today 2099-01-01" "--check"; do
             # shellcheck disable=SC2086
-            if python3 tests/check_weakening_record.py $arg >/tmp/wk.txt 2>&1; then
+            # As a RELEASE (KDEC-076): a change-scoped run would only warn on an exemption it does not touch.
+            if ACCEPTANCE_MODE=release python3 tests/check_weakening_record.py $arg >/tmp/wk.txt 2>&1; then
               echo "::error title=Gate cannot fail::check_weakening_record.py returned success"
               echo "with $arg, so the exemption path has swallowed the blocking path and the"
               echo "coverage it reports is unfalsifiable."
@@ -2412,7 +2415,8 @@ jobs:
           # expiry and require a non-zero exit. If this step passes silently, the
           # accepted-debt path has swallowed the blocking path and the whole mechanism
           # is theatre.
-          if python tests/reconcile_validation.py --today 2099-01-01 >/tmp/expired.txt 2>&1; then
+          # As a RELEASE (KDEC-076): a change-scoped run would only warn on deferrals it does not touch.
+          if ACCEPTANCE_MODE=release python tests/reconcile_validation.py --today 2099-01-01 >/tmp/expired.txt 2>&1; then
             echo "::error title=Gate cannot fail::Every deferral was expired and the gate STILL"
             echo "returned success. The blocking path is broken — coverage reporting is now"
             echo "unfalsifiable and must not be trusted."
@@ -2443,6 +2447,11 @@ jobs:
           # an in-scope change and a release are blocked; "today" is injected; two mutants are caught.
           python scripts/acceptance_scope.py --self-test
           python tests/prove_acceptance_scope.py
+
+      - name: The maintainer guides hold on a real neutral export (mirror run 46708217629)
+        run: |
+          # A path the export withholds is named only as "private repository only" (KDEC-076 follow-up).
+          python tests/prove_guides_on_export.py
 
   ticket-reconcile-refuses-pr:
     name: Ticket reconcile refuses a pull request (hosted negative control)

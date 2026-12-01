@@ -65,6 +65,9 @@ NOT_VOCABULARY = {
     # acceptance table in validate-scanners.yml. Settings and a container, never states; the states are
     # acceptance_verdict.
     "KIT_TODAY", "ACCEPTANCE_MODE", "ACCEPTANCE_CHANGED", "ACCEPTED_UNPROVEN",
+    # The runner's own environment variables acceptance_scope.run_context() reads to tell the run's kind
+    # (platform names, the same class as GITHUB_OUTPUT).
+    "GITHUB_ACTIONS", "GITHUB_BASE_REF",
     # A constant name (scripts/protected_paths.py), read by the floor proof's fixtures.
     "PLACEHOLDER_OWNER",
     "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_STEP_SUMMARY", "GITHUB_PATH", "GITHUB_TOKEN",

@@ -783,6 +783,10 @@ jobs:
                 # scans with, so the probe proves the shipped configuration, not a nearer one.
                 # The key travels as ONE argument, and only to the update step (run 39659031826:
                 # an unquoted key split into extra arguments and the tool printed its usage).
+                # THE SEED IT CAN READ (R-48, KDEC-076 M1): the CLI reads no standalone pom.xml (lane
+                # L-NV), so this leg alone adds a code-free JAR carrying log4j-core 2.14.1's Maven
+                # coordinates to fixture/java before the scan (tests/prove_depcheck_jar_seed.py).
+                python3 tests/make_fixture.py --depcheck-seed fixture/java/lib
                 /opt/dependency-check/bin/dependency-check.sh --project probe --scan fixture/java \
                      --format SARIF --format JSON --out "$PWD/dcout" --data /tmp/nvd-data --noupdate \
                      --enableExperimental --disableOssIndex > dc.log 2>&1 || true
@@ -794,8 +798,10 @@ jobs:
                 if [ -f dcout/dependency-check-report.sarif ]; then
                   cp dcout/dependency-check-report.sarif out.json
                   n=$(python3 -c "import json,sys; print(sum(len(r.get('results') or []) for r in json.load(open(sys.argv[1])).get('runs') or []))" out.json 2>/dev/null || echo 0)
-                  NOTE="SARIF supported; $n result(s); $DC_MODE"
-                  if [ "${n:-0}" -gt 0 ]; then DETECT=ok; fi
+                  # DETECTION IS THE SEEDED ADVISORY, not any result: CVE-2021-44228 on the seed.
+                  seeded=$(grep -c 'CVE-2021-44228' out.json 2>/dev/null || true)
+                  NOTE="SARIF supported; $n result(s), CVE-2021-44228 named ${seeded:-0} time(s); $DC_MODE"
+                  if [ "${n:-0}" -gt 0 ] && [ "${seeded:-0}" -gt 0 ]; then DETECT=ok; fi
                 elif [ -f dcout/dependency-check-report.json ]; then
                   cp dcout/dependency-check-report.json out.json
                   NOTE="SARIF MISSING — only JSON produced. reusable-nvd-cve.yml SARIF upload WILL FAIL."
@@ -1150,22 +1156,16 @@ jobs:
           # and zero results -- while a code-free JAR carrying log4j-core 2.14.1's Maven
           # coordinates yields CVE-2021-44228 among 9 results (10 on 12.1.0). The seed, not the
           # database, is what is missing now.
-          # RENEWED by the owner 2026-12-01 ("renew 30 days, fix soon"; was 2026-11-30; KDEC-076). Its
-          # SCOPE is what it applies to (owner ruling 2026-12-01): expired, it blocks a release and a
-          # change that touches the scope, and only WARNS on any other change (scripts/acceptance_scope.py).
-          # No run ever moves the date: renewal is a person's decision, recorded in KDEC-076.
+          # CLOSED 2026-12-01 (R-48, KDEC-076 M1): the depcheck leg now writes a code-free JAR
+          # carrying log4j-core 2.14.1's coordinates into fixture/java before its scan
+          # (tests/make_fixture.py --depcheck-seed), and validate-scanners dispatch run 46715007928
+          # (branch integrate/kit-2026-12-01, head d432586, complete NVD database) showed depcheck
+          # executed and detected: 9 results, CVE-2021-44228 named 8 times. The acceptance (renewed
+          # by the owner the same day: "renew 30 days, fix soon") is therefore DELETED, not renewed.
+          # A new entry needs a person's dated decision and a declared `scope` (owner ruling
+          # 2026-12-01; scripts/acceptance_scope.py): expired, it blocks a release and a change that
+          # touches the scope, and only WARNS on any other change. No run ever moves a date.
           ACCEPTED_UNPROVEN = {
-              "depcheck": {"expires": "2026-12-31", "owner": "kit-maintainer",
-                           "renewed": "owner 2026-12-01: renew 30 days, fix soon (KDEC-076)",
-                           "reason": "Dependency-Check's CLI does not read a standalone pom.xml, so "
-                                     "fixture/java seeds nothing it can detect (lane L-NV); owner "
-                                     "decision: seed a JAR carrying Maven coordinates",
-                           "scope": [".github/workflows/validate-scanners.yml",
-                                     ".github/workflows/reusable-nvd-cve.yml",
-                                     ".github/workflows/nvd-cve.yml", "templates/nvd-cve.yml",
-                                     ".github/tool-pins.json", "tests/make_fixture.py",
-                                     "fixture/java/**", "**/pom.xml", "**/*.jar", "**/*.gradle",
-                                     "**/*.gradle.kts", "**/gradle.lockfile"]},
           }
           # TODAY IS AN INPUT (KIT_TODAY; the UTC date when unset), so its proof never reads the clock.
           today = A.today()

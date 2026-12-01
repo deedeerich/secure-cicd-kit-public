@@ -914,9 +914,12 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     # TODAY IS AN INPUT (KDEC-076): --today, else KIT_TODAY, else the UTC date.
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
-    import acceptance_scope
-    today = acceptance_scope.today(args.today)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from _acceptance import A
+    today = A.today(args.today)
+    # An expired exemption blocks a release and a change that touches its workflow (or its `scope`), and
+    # only warns on any other change (owner ruling 2026-12-01, KDEC-076 M2; scripts/acceptance_scope.py).
+    ctx = A.run_context()
 
     classes = registered_classes()
     routes = registered_routing()
@@ -985,9 +988,13 @@ def main(argv=None):
                 fails.append('EXEMPTION %s: --check treats every exemption as a failure, and this '
                              'one is still open.' % b)
             elif days < 0:
-                fails.append('EXEMPTION %s EXPIRED %s. Silence must never renew an exemption — '
-                             'wire the record, or re-decide it with a named owner and a new '
-                             'date.' % (b, exp))
+                v, why = A.decide(exp, today, ['.github/workflows/' + b] + list(d.get('scope') or []), ctx)
+                if v == A.EXPIRED_WARN:
+                    print('::warning title=Exemption expired (outside the scope of this change)::%s: %s' % (b, why))
+                else:
+                    fails.append('EXEMPTION %s EXPIRED %s (%s). Silence must never renew an exemption — '
+                                 'wire the record, or re-decide it with a named owner and a new '
+                                 'date.' % (b, exp, why))
         print('')
         print('  These are ACCOUNTED FOR, not cleared. Every input listed above can still be')
         print('  weakened without appearing in any record. A permanently red check is not a')

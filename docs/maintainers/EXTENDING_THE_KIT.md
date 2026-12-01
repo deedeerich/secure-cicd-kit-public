@@ -89,4 +89,4 @@ This needs no workflow change. Follow `docs/operations/SCANNER_OBLIGATIONS.md` s
 `python tools/battery.py --fast` reads `.github/workflows/self-test.yml`, so it runs exactly what the hosted
 required check runs, except the steps it lists as hosted-only (`tools/battery.py --list`). Then
 `docs/explainer/10-CHANGE-LOG.md` (what changed and which parts), and a decision record in
-`.context/products/secure-cicd-kit/decisions.md` for anything a reviewer must approve.
+`.context/products/secure-cicd-kit/decisions.md` (private repository only; an exported copy keeps its own register) for anything a reviewer must approve.

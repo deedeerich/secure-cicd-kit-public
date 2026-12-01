@@ -2144,6 +2144,35 @@
     ".github/workflows/consumer-path-negative.yml",
     "tests/prove_negative_control_caller.py"
    ]
+  },
+  {
+   "id": "depcheck-seed-log4j-core-2-14-1-jar",
+   "kind": "dependency",
+   "path": "fixture/java/lib/log4j-core-2.14.1.jar",
+   "runtime_generated": true,
+   "generator_function": "write_depcheck_seed",
+   "package": "org.apache.logging.log4j:log4j-core",
+   "version": "2.14.1",
+   "expected": {
+    "scanners": [
+     "dependency-check (validate-scanners depcheck probe only)"
+    ],
+    "advisories": [
+     {
+      "id": "CVE-2021-44228",
+      "aliases": [
+       "GHSA-jfh8-c2jp-5v3q"
+      ],
+      "severity": "CRITICAL"
+     }
+    ],
+    "advisories_source": "lane L-NV (2026-10-21, Dependency-Check 12.1.0 and 12.2.2, complete NVD database): a code-free JAR with these coordinates yields CVE-2021-44228 among its results; the hosted run that proves it is recorded in risks.md R-48"
+   },
+   "why": "R-48 / KDEC-076 M1: Dependency-Check reads no standalone pom.xml, so its probe needs a seed it can read; a code-free JAR (coordinates only), written by the depcheck leg alone into its workspace, never committed and never in the shared fixture",
+   "proved_by": [
+    ".github/workflows/validate-scanners.yml",
+    "tests/prove_depcheck_jar_seed.py"
+   ]
   }
  ],
  "non_seed_pins": [

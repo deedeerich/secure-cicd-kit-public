@@ -455,9 +455,9 @@ def main():
 
     import datetime
     # TODAY IS AN INPUT (KDEC-076): --today, else KIT_TODAY, else the UTC date.
-    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
-    import acceptance_scope
-    today = acceptance_scope.today()
+    from _acceptance import A
+    today = A.today()
+    ctx = A.run_context()
     for i, arg in enumerate(sys.argv[1:]):
         if arg == '--today' and i + 2 < len(sys.argv):
             today = datetime.date.fromisoformat(sys.argv[i + 2])
@@ -489,6 +489,11 @@ def main():
             stale_entries.append('%s is in known_stale and no longer contradicts anything: delete '
                                  'the entry' % rel)
         elif known and today <= stale_until:
+            accepted.extend(found)
+        elif known and A.decide(stale_until, today, [rel], ctx)[0] == A.EXPIRED_WARN:
+            # Expired, and this change does not touch the document: a warning, not a renewal (KDEC-076 M2).
+            print('::warning title=known_stale expired (outside the scope of this change)::%s: expired %s'
+                  % (rel, known_stale_expires))
             accepted.extend(found)
         else:
             if known:

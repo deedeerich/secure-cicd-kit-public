@@ -349,6 +349,27 @@
         },
         "present_not_verified_blocks_pass": {
           "type": "boolean"
+        },
+        "plan_retirements": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "applied",
+            "proposed_not_applied",
+            "rule"
+          ],
+          "description": "owner ruling 2026-11-30: a plan retirement applies only once its plan version is approved; proposed_not_applied counts the retirements recorded in a version that is still PROPOSED, which were NOT applied (the obligation stays in force). Optional, so a rev 24 summary still holds.",
+          "properties": {
+            "applied": {
+              "$ref": "#/$defs/count"
+            },
+            "proposed_not_applied": {
+              "$ref": "#/$defs/count"
+            },
+            "rule": {
+              "type": "string"
+            }
+          }
         }
       }
     },

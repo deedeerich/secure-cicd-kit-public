@@ -11,19 +11,22 @@ WHY THIS EXISTS (owner ruling 2026-12-01)
 
 WHAT IT PROVES
     S0  scripts/acceptance_scope.py --self-test passes
-    S1  validate-scanners' capability-matrix step, run as shipped against seeded probe results with the
-        depcheck acceptance EXPIRED (today = its expiry + 1):
+    S1  validate-scanners' capability-matrix step, run as shipped with one dated acceptance seeded into its
+        table (the depcheck entry's former scope; the shipped table is empty since R-48 closed), EXPIRED
+        (today = its expiry + 1):
           an unrelated change (README.md)                         -> rc 0, a ::warning naming depcheck
           an in-scope change (the NVD workflow, a pom.xml)        -> rc 1, depcheck named EXPIRED
           a release (mode release)                                -> rc 1
           a change whose file list could not be read              -> rc 1 (fail closed)
         and with it unexpired (today = its expiry)                -> rc 0, reported as accepted
-    S2  the acceptance declares a scope naming the scanner's probe, its real-scan workflows and the Java
-        ecosystems (pom.xml, Gradle, JAR), and its step computes the run's mode and change list
+    S2  every shipped acceptance is dated, owned and declares a scope, and the step computes the run's
+        mode and change list
     S3  tests/reconcile_validation.py, with every deferral expired (--today 2099-01-01):
           a change touching no deferral's artifacts       -> rc 0, each deferral WARNED by name
           a change touching one deferral's artifact       -> rc 1, BLOCKING
           a release                                       -> rc 1, BLOCKING
+    S6  every self-test NEGATIVE CONTROL that forces a dated gate past its dates runs it with
+        ACCEPTANCE_MODE=release (a change-scoped run would only warn; hosted run 46744409794)
     S4  "today" is an input everywhere an expiry is read (owner ruling 2026-12-01; found by grep):
           every test that reads the wall clock (date.today, datetime.now/utcnow, time.time/gmtime/
           localtime) is either in WALL_CLOCK_NOT_EXPIRY with the reason its reading decides no
@@ -49,6 +52,7 @@ ROOT = os.path.dirname(HERE)
 SCRIPTS = os.path.join(ROOT, 'scripts')
 MODULE = os.path.join(SCRIPTS, 'acceptance_scope.py')
 VALIDATE = os.path.join(ROOT, '.github', 'workflows', 'validate-scanners.yml')
+SELF_TEST = os.path.join(ROOT, '.github', 'workflows', 'self-test.yml')
 RECONCILE = os.path.join(HERE, 'reconcile_validation.py')
 sys.path.insert(0, HERE)
 
@@ -91,11 +95,23 @@ def clock_readers():
     return out
 
 
-def shipped_acceptance(script):
-    """-> (expires, scope list) of the shipped depcheck acceptance, read from the step's own text."""
-    m = re.search(r'"depcheck":\s*\{"expires":\s*"(\d{4}-\d{2}-\d{2})"', script)
-    s = re.search(r'"depcheck":\s*\{.*?"scope":\s*\[(.*?)\]', script, re.S)
-    return (m.group(1) if m else None), (re.findall(r'"([^"]+)"', s.group(1)) if s else [])
+# The acceptance S1 seeds into the step as shipped: the shipped table is empty since the depcheck gap
+# closed (R-48, validate-scanners run 46715007928). Its scope is the one the depcheck entry declared.
+SEED_EXPIRES = '2026-12-31'
+SEED_SCOPE = ['.github/workflows/validate-scanners.yml', '.github/workflows/reusable-nvd-cve.yml',
+              '.github/workflows/nvd-cve.yml', 'templates/nvd-cve.yml', '.github/tool-pins.json',
+              'tests/make_fixture.py', 'fixture/java/**', '**/pom.xml', '**/*.jar', '**/*.gradle',
+              '**/*.gradle.kts', '**/gradle.lockfile']
+
+
+def shipped_table(script):
+    """-> the shipped ACCEPTED_UNPROVEN table (a dict literal), or None when it cannot be read."""
+    import ast
+    m = re.search(r'ACCEPTED_UNPROVEN = (\{.*?\n\s*\})', script, re.S)
+    try:
+        return ast.literal_eval(m.group(1)) if m else None
+    except (ValueError, SyntaxError):
+        return None
 
 
 def render(script, results, work, today, mode, changed, module_dir=SCRIPTS):
@@ -127,7 +143,9 @@ def plus_one(day):
 
 def s1_cases(script, ids, work, module_dir=SCRIPTS):
     """-> list of (label, ok, detail) for the validate-scanners step."""
-    expires, _ = shipped_acceptance(script)
+    import prove_validate_scanners_matrix as V
+    script = V.seed_acceptance(script, 'depcheck', SEED_EXPIRES, SEED_SCOPE)
+    expires = SEED_EXPIRES
     good = {pid: {'id': pid, 'exec': 'ok', 'detect': 'ok', 'artifact': 'ok', 'note': 'seeded'} for pid in ids}
     gap = dict(good, depcheck=dict(good['depcheck'], detect='fail', artifact='fail'))
     after = plus_one(expires)
@@ -163,6 +181,60 @@ def reconcile(today, mode, changed, work):
     return p.returncode, p.stdout + p.stderr
 
 
+# S5: each other dated gate over the REAL registers, every date far past. (gate argv, the file an in-scope
+# change touches, the name an unrelated change's warning must carry.)
+S5_GATES = [
+    ('check_weakening_record (exemption)', ['tests/check_weakening_record.py', '--today', '2099-01-01'],
+     '.github/workflows/verify-azure-oidc.yml', 'verify-azure-oidc.yml'),
+    ('check_selftest_coverage (UNWIRED proof)', ['tests/check_selftest_coverage.py', '--today', '2099-01-01'],
+     'tests/prove_kit_harness_pair.py', 'prove_kit_harness_pair.py'),
+    ('check_selftest_coverage (deferral)', ['tests/check_selftest_coverage.py', '--today', '2099-01-01'],
+     '.github/workflows/reusable-deployed-scan.yml', 'reusable-deployed-scan.yml'),
+    ('prove_registry_hygiene H4 (exemption)', ['tests/prove_registry_hygiene.py', '--today', '2099-01-01'],
+     '.github/workflows/verify-azure-oidc.yml', 'verify-azure-oidc.yml'),
+    ('prove_proof_census P7 (UNWIRED proof)', ['tests/prove_proof_census.py'],
+     'tests/prove_kit_harness_pair.py', 'prove_kit_harness_pair.py'),
+]
+
+
+def s5_cases(work, module_dir=None, only=None):
+    """-> [(label, ok, detail)]: an unrelated change warns (rc 0, the entry named in a ::warning), an
+    in-scope change blocks (rc 1), a release blocks (rc 1). `module_dir` puts a mutant first on the path.
+    Each distinct (gate, mode, change) runs ONCE, four at a time: the gates read the whole repository, and
+    run one by one they took 9 minutes of a 10-minute job on the hosted runner (run 46736187775)."""
+    import concurrent.futures
+    os.makedirs(work, exist_ok=True)
+    plan = []
+    for name, argv, touched, named in S5_GATES:
+        for kind, mode, changed, want in (('unrelated warns', 'change', ['README.md'], 0),
+                                          ('in scope blocks', 'change', [touched], 1),
+                                          ('release blocks', 'release', ['README.md'], 1)):
+            if not (only and only not in kind):
+                plan.append((name, kind, tuple(argv), mode, tuple(changed), want, named))
+    keys = sorted(set((a, m, c) for _n, _k, a, m, c, _w, _nm in plan))
+
+    def run(i_key):
+        i, (argv, mode, changed) = i_key
+        cf = os.path.join(work, 'c%d.txt' % i)
+        with open(cf, 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(changed) + '\n')
+        env = dict(os.environ, PYTHONUTF8='1', ACCEPTANCE_MODE=mode, ACCEPTANCE_CHANGED=cf, KIT_TODAY='2099-01-01')
+        if module_dir:
+            env['PYTHONPATH'] = module_dir
+        p = subprocess.run([sys.executable, os.path.join(ROOT, argv[0])] + list(argv[1:]), cwd=ROOT,
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', env=env)
+        return (argv, mode, changed), (p.returncode, p.stdout + p.stderr)
+
+    with concurrent.futures.ThreadPoolExecutor(4) as ex:
+        got = dict(ex.map(run, enumerate(keys)))
+    out = []
+    for name, kind, argv, mode, changed, want, named in plan:
+        rc, text = got[(argv, mode, changed)]
+        ok = rc == want and (want == 1 or ('::warning' in text and named in text))
+        out.append(('%s: %s' % (name, kind), ok, 'rc=%s want %s' % (rc, want)))
+    return out
+
+
 def mutant_dir(work, name, old, new):
     d = os.path.join(work, name)
     os.makedirs(d)
@@ -193,14 +265,15 @@ def main():
     if script is None:
         print('FAIL S1 no capability-matrix render step')
         return 1
-    expires, scope = shipped_acceptance(script)
-    print('  S2 depcheck acceptance expires %s, scope %s' % (expires, scope))
-    if not expires:
-        bad.append('S2 no dated depcheck acceptance in the render step')
-    for need in ('.github/workflows/validate-scanners.yml', '.github/workflows/reusable-nvd-cve.yml',
-                 '**/pom.xml', '**/*.jar'):
-        if need not in scope:
-            bad.append('S2 the depcheck acceptance scope does not name %s' % need)
+    table = shipped_table(script)
+    print('  S2 shipped ACCEPTED_UNPROVEN: %s' % (sorted(table) if table is not None else 'UNREADABLE'))
+    if table is None:
+        bad.append('S2 the ACCEPTED_UNPROVEN table in the render step cannot be read')
+    for pid, entry in sorted((table or {}).items()):
+        if not entry.get('scope'):
+            bad.append('S2 the acceptance for %s declares no scope: it would block every change' % pid)
+        if not entry.get('expires') or not entry.get('owner'):
+            bad.append('S2 the acceptance for %s is not dated and owned' % pid)
     cm = (doc.get('jobs') or {}).get('capability-matrix') or {}
     cm_text = json.dumps(cm)
     for need in ('acceptance_scope.py --mode', 'ACCEPTANCE_MODE', 'ACCEPTANCE_CHANGED'):
@@ -209,7 +282,7 @@ def main():
 
     work = tempfile.mkdtemp(prefix='acc-scope-')
     try:
-        if expires and 'depcheck' in ids:
+        if 'depcheck' in ids:
             for label, ok, detail in s1_cases(script, ids, work):
                 print('  S1 %-28s %s %s' % (label, 'ok' if ok else 'WRONG', detail))
                 if not ok:
@@ -263,6 +336,35 @@ def main():
         if not ok:
             bad.append('S4 reconcile_validation ignored KIT_TODAY=2099-01-01: rc=%s' % p.returncode)
 
+        # S5 THE OTHER DATED GATES (KDEC-076 M2): each real register, every date far past (2099-01-01).
+        s5 = s5_cases(os.path.join(work, 's5'))
+        for label, ok, detail in s5:
+            print('  S5 %-44s %s %s' % (label, 'ok' if ok else 'WRONG', detail))
+            if not ok:
+                bad.append('S5 %s: %s' % (label, detail))
+
+        # S6 every self-test NEGATIVE CONTROL that forces a dated gate past its dates runs it as a RELEASE:
+        # inside a pull request the gate would otherwise only warn, and the control would read "cannot fail"
+        # (hosted run 46744409794: the weakening-record control did exactly that).
+        st = (yaml.safe_load(io.open(SELF_TEST, encoding='utf-8')) or {}).get('jobs') or {}
+        gates = ('reconcile_validation.py', 'check_weakening_record.py', 'check_selftest_coverage.py',
+                 'check_doc_currency.py', 'prove_registry_hygiene.py', 'prove_proof_census.py')
+        controls = 0
+        for jname, job in st.items():
+            for step in (job or {}).get('steps') or []:
+                if 'NEGATIVE CONTROL' not in str(step.get('name') or ''):
+                    continue
+                for line in str(step.get('run') or '').splitlines():
+                    if line.strip().startswith('#') or 'python' not in line or not any(g in line for g in gates):
+                        continue
+                    controls += 1
+                    if 'ACCEPTANCE_MODE=release' not in line:
+                        bad.append('S6 %s / %r runs a dated gate without ACCEPTANCE_MODE=release: %s'
+                                   % (jname, step.get('name'), line.strip()))
+        print('  S6 negative controls over a dated gate: %d' % controls)
+        if controls < 2:
+            bad.append('S6 expected the reconcile and weakening-record negative controls, found %d' % controls)
+
         # MUTANTS: the module mutated, put first on the path; the case it should break must break.
         mutants = [
             ('M1 scope check dropped', 'hit = []\n    for path in changed:', 'return []\n    hit = []\n    for path in changed:',
@@ -270,7 +372,7 @@ def main():
             ('M2 release rule dropped', "    if mode != CHANGE:\n        return EXPIRED_BLOCK",
              "    if False:\n        return EXPIRED_BLOCK", 'release blocks'),
         ]
-        if expires and 'depcheck' in ids:
+        if 'depcheck' in ids:
             for name, old, new, case in mutants:
                 d = mutant_dir(work, name.split()[0], old, new)
                 if d is None:
@@ -281,6 +383,14 @@ def main():
                 print('  %-32s %s' % (name, 'caught' if caught else 'SURVIVED'))
                 if not caught:
                     bad.append('%s survived: the case %r still held' % (name, case))
+                # The same mutant against every S5 gate: each gate's in-scope (M1) or release (M2) case must break.
+                kind = 'in scope' if name.startswith('M1') else 'release'
+                res5 = s5_cases(os.path.join(work, 'mut5-' + name.split()[0]), d, only=kind)
+                survived = [label for label, ok, _ in res5 if ok]
+                print('  %-32s S5 %s' % (name, 'caught in %d gate(s)' % len(res5) if not survived and res5
+                                          else 'SURVIVED in %s' % survived))
+                if survived or not res5:
+                    bad.append('%s survived in the S5 gates: %s' % (name, survived or 'no case ran'))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     for b in bad:

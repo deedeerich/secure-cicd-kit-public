@@ -126,6 +126,58 @@ def verdict(expires, today_, mode, scope, changed):
                           % end)
 
 
+def _git(args):
+    import subprocess
+    p = subprocess.run(['git'] + args, capture_output=True, text=True, timeout=120)
+    return p.returncode, p.stdout
+
+
+def _changed_since(base):
+    """-> the paths HEAD changes against `base` (fetched, shallow, when the checkout lacks it), or None."""
+    if not base or set(base) == {'0'}:
+        return None
+    rc, out = _git(['diff', '--name-only', base, 'HEAD'])
+    if rc != 0:
+        _git(['fetch', '--no-tags', '--depth=1', 'origin', base])
+        rc, out = _git(['diff', '--name-only', base, 'HEAD'])
+    return [ln.strip() for ln in out.splitlines() if ln.strip()] if rc == 0 else None
+
+
+def run_context(env=None):
+    """-> (mode, changed) for the run this process is part of, so a gate that reads a dated register
+    decides an expired entry per change (KDEC-076 M2):
+      1. ACCEPTANCE_MODE (and ACCEPTANCE_CHANGED, a file listing the change's paths) when set;
+      2. else, inside GitHub Actions, the event: the run's kind from run_mode(), and for a pull request
+         the files its merge commit changes against the base commit (fetched when absent);
+      3. else (a laptop, a proof): a RELEASE -- the strict answer, so nothing local is ever excused.
+    A list that cannot be read is None, which touches every scope (fail closed)."""
+    env = os.environ if env is None else env
+    if (env.get('ACCEPTANCE_MODE') or '').strip():
+        return env['ACCEPTANCE_MODE'].strip(), read_changed(env.get('ACCEPTANCE_CHANGED'))
+    if (env.get('GITHUB_ACTIONS') or '').lower() != 'true':
+        return RELEASE, None
+    event = {}
+    try:
+        import json
+        with open(env.get('GITHUB_EVENT_PATH') or '', encoding='utf-8') as fh:
+            event = json.load(fh)
+    except (OSError, ValueError):
+        return RELEASE, None
+    default = ((event.get('repository') or {}).get('default_branch') or '')
+    mode = run_mode(env.get('GITHUB_EVENT_NAME', ''), env.get('GITHUB_REF', ''), env.get('GITHUB_BASE_REF', ''),
+                     default)
+    if mode != CHANGE:
+        return mode, None
+    base = ((event.get('pull_request') or {}).get('base') or {}).get('sha') or event.get('before')
+    return mode, _changed_since(base)
+
+
+def decide(expires, today_, scope, ctx=None):
+    """verdict() for this run: `ctx` is (mode, changed), run_context() when None."""
+    mode, changed = ctx if ctx is not None else run_context()
+    return verdict(expires, today_, mode, scope, changed)
+
+
 def read_changed(path):
     """-> the changed paths listed one per line in `path`, or None when there is no readable list."""
     if not path:
@@ -172,6 +224,12 @@ def self_test():
     for args, want in modes:
         if run_mode(*args) != want:
             bad.append('run_mode%r: %s (want %s)' % (args, run_mode(*args), want))
+    if run_context({}) != (RELEASE, None):
+        bad.append('run_context outside GitHub Actions is not a release: %r' % (run_context({}),))
+    if run_context({'ACCEPTANCE_MODE': 'change'})[0] != CHANGE:
+        bad.append('run_context ignores ACCEPTANCE_MODE')
+    if run_context({'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_PATH': '/nonexistent/event.json'}) != (RELEASE, None):
+        bad.append('run_context with an unreadable event is not a release')
     if today('2027-01-02') != datetime.date(2027, 1, 2):
         bad.append('today() ignores the value it is given')
     for b in bad:

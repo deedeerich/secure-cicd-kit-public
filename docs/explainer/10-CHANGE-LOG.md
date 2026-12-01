@@ -5,6 +5,19 @@ Commit ids are on the build trunk `fix/normalization-and-discovery`. Versions 1.
 entries are in `10a-CHANGE-LOG-OCTOBER.md`; 1.11 and earlier in `10b-CHANGE-LOG-EARLIER.md`. A reader whose last copy was v1.10 (`a907dc8`) reads
 `12-CHANGES-SINCE-A907DC8.md` first: it groups every change since by what an integrator must do.
 
+## Unreleased — 2026-12-01: an expired acceptance blocks only what it applies to; depcheck detects its seed (KDEC-076)
+
+Owner rulings 2026-12-01. Offline proofs: `prove_acceptance_scope.py` (S0-S5, mutants M1 and M2 against every dated
+gate), `prove_depcheck_jar_seed.py`, `prove_guides_on_export.py`. Hosted: validate-scanners dispatch 46715007928.
+
+| change | parts affected |
+|---|---|
+| `scripts/acceptance_scope.py`: an expired dated acceptance BLOCKS a release and a change that touches its scope, and only WARNS (by name) on any other change; fail closed; renewal never automatic. Applied in `validate-scanners.yml`'s capability matrix, `reconcile_validation.py` deferrals, `check_weakening_record.py` exemptions (and `prove_registry_hygiene.py` H4), `check_selftest_coverage.py` UNWIRED proofs and deferrals (and `prove_proof_census.py` P7), `check_doc_currency.py` known_stale | 08 |
+| "Today" is an input (`KIT_TODAY`) for every expiry a test or gate reads; `kit_init.py` honours it (the P12 fixture expired 2027-02-05 on the wall clock) | 08 |
+| The depcheck probe writes a code-free log4j-core 2.14.1 JAR (Maven coordinates only) into `fixture/java` and detects CVE-2021-44228 (run 46715007928); the dated depcheck acceptance is deleted; the seed is in `tests/negative-test-manifest.json` | 04, 08 |
+| `tests/check_maintainer_guides.py`: in a neutral export, a path the export withholds is excused only on a line labelled "private repository only"; the guides label `.context/` and the deny list so | 08, 11 |
+| `tools/evidence-store-client` re-vendored from evidence-store-client `5dbb0c3` (tree `ecf5c24d...d447`); `scripts/evidence_copyout.py` pins it | 03, 08 |
+
 ## Unreleased — kit revision 2026-11-25: scanner obligations, promotion re-evaluation, only main needs approval (KDEC-069, 070, 073, 074 PROPOSED)
 
 Owner approval 2026-11-24 ("Yes I do"). Proven offline only (`prove_scanner_obligations.py` with the shipped gate step at

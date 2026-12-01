@@ -29,9 +29,9 @@ WHAT IT PROVES
           a probe's result file absent                   -> rc 1 (UNKNOWN, named)
           a result file that does not parse              -> rc 1
           a probe that executed and detected nothing     -> rc 1
-          the accepted, dated depcheck gap, unexpired    -> rc 0 and reported as accepted
+          a dated acceptance (seeded into the step), unexpired -> rc 0 and reported as accepted
           the same gap the day after it expires, at a release -> rc 1, named EXPIRED
-        "today" is INJECTED (KIT_TODAY), derived from the shipped expiry, never read from the clock
+        "today" is INJECTED (KIT_TODAY), fixed against the seeded expiry, never read from the clock
         (owner ruling 2026-12-01: M4 went red on PR #23 when the UTC date passed 2026-11-30)
     M5  the depcheck leg (and only it) receives the repository's NVD_API_KEY, updates the NVD
         database with it, has a longer time limit for that download, and reports DETECT only
@@ -128,6 +128,15 @@ def render_script(doc):
             m = re.search(r"python - <<'PY'\n(.*?)\nPY\s*$", body, re.S)
             return m.group(1) if m else None
     return None
+
+
+def seed_acceptance(script, pid, expires, scope=None):
+    """-> the step's script with one dated acceptance inserted into ACCEPTED_UNPROVEN (a test entry; the
+    shipped table may be empty). Only the table's opening line changes."""
+    entry = json.dumps({'expires': expires, 'owner': 'kit-maintainer', 'reason': 'seeded by a proof',
+                        'scope': scope if scope is not None else ['fixture/java/**', '**/pom.xml']})
+    return re.sub(r'ACCEPTED_UNPROVEN = \{', lambda m: 'ACCEPTED_UNPROVEN = {%s: %s,' % (json.dumps(pid), entry),
+                  script, count=1)
 
 
 def run_render(script, results, work, today, mode='release'):
@@ -763,14 +772,14 @@ def main():
             bad.append('M3 the matrix roster %s is not the probe matrix %s' % (roster, ids))
         good = {pid: {'id': pid, 'exec': 'ok', 'detect': 'ok', 'artifact': 'ok', 'note': 'seeded'}
                 for pid in ids}
-        # "Today" is derived from the shipped acceptance, never read from the clock: its last day
-        # (unexpired) and the day after (expired). tests/prove_acceptance_scope.py proves the scope.
-        em = re.search(r'"depcheck":\s*\{"expires":\s*"(\d{4}-\d{2}-\d{2})"', script)
-        if not em:
-            bad.append('M4 no dated depcheck acceptance in the matrix step')
-        import datetime
-        last = em.group(1) if em else '2000-01-01'
-        after = (datetime.date.fromisoformat(last) + datetime.timedelta(days=1)).isoformat()
+        # A DATED ACCEPTANCE, SEEDED: the shipped table is empty since the depcheck gap closed
+        # (R-48, run 46715007928), so the accepted and expired paths are proved on an entry this
+        # proof inserts into the step as shipped. "Today" is fixed (KIT_TODAY), never the clock:
+        # the acceptance's last day (unexpired) and the day after (expired).
+        if not re.search(r'ACCEPTED_UNPROVEN = \{', script):
+            bad.append('M4 no ACCEPTED_UNPROVEN table in the matrix step')
+        script = seed_acceptance(script, 'depcheck', '2026-12-31')
+        last, after = '2026-12-31', '2027-01-01'
         gap = dict(good, depcheck=dict(good.get('depcheck', {}), detect='fail', artifact='fail'))
         cases = [
             ('all proven', dict(good), 0, None, last),
@@ -778,8 +787,8 @@ def main():
             ('a result file unparseable', dict(good, osv='{"id": "osv", "exec": '), 1, 'osv', last),
             ('executed, detected nothing', dict(good, trivy=dict(good['trivy'], detect='fail')),
              1, 'trivy', last),
-            ('accepted depcheck gap', gap, 0, 'accepted', last),
-            ('expired depcheck gap, release', gap, 1, 'EXPIRED', after),
+            ('accepted (seeded) gap', gap, 0, 'accepted', last),
+            ('expired (seeded) gap, release', gap, 1, 'EXPIRED', after),
         ]
         work = tempfile.mkdtemp(prefix='vs-matrix-')
         try:
