@@ -24,7 +24,15 @@ Follow in order. About an hour.
 > mode; the flagship's `secret_gate` output is evaluated separately and never suppressed.)
 >
 > Advisory mode is itself a recorded weakening: an unattributed one routes `DECISION_REQUIRED`, so
-> set `weakening_reason`, `weakening_authority` and `weakening_expires` beside it (explainer part 05).
+> set all five fields beside it: `weakening_reason`, `weakening_authority`, `weakening_expires`,
+> `weakening_exception_ref` and `weakening_approver` (a name on the register's approver list who is not you).
+> With fewer, the run records `WEAKENING_NOT_APPROVED`, and a uat or prod deploy refuses it
+> (`adoption/POLICY_REGISTER.md`, explainer part 05).
+>
+> **Wired by `kit init`?** Then skip `advisory_mode`. kit init starts the repository at **crawl**, and crawl already
+> reports without blocking: only secrets, known-exploited vulnerabilities and malicious packages block
+> ([`adoption/GETTING_STARTED_1_HOUR.md`](adoption/GETTING_STARTED_1_HOUR.md)). Step 3's `advisory_mode` is for a
+> caller you copy by hand from `templates/security.yml`.
 > Learn your inherited baseline before you gate on it — a hard gate dropped onto an unknown backlog
 > gets the control switched off, which costs more coverage than the gate would ever have bought.
 

@@ -52,6 +52,9 @@ To change one later: `gh api -X PUT repos/<org>/<repo>/rulesets/<id> --input rul
 
 The one required check is `Self-test required` (KDEC-033: never green by skipping, never pending by a path
 filter). `Dependabot configuration matches the manifests` is cheap and never skips by path.
+Every self-test job it depends on is covered by it, including the Terraform job (KDEC-071), whose check name GitHub
+shows as `Terraform feed-mirrors (validate, mocked test)`; requiring that name as well is optional (KDEC-071 M1,
+PROPOSED) and only makes a Terraform failure visible by name in the ruleset.
 
 ```json
 {
@@ -119,8 +122,16 @@ until two weeks of the kit's own decisions have been reviewed (`AUTOMERGE_RISKS_
 
 ## 3. A consumer application repository
 
-Calls the kit through `templates/build-deploy.yml` (job `security`, check `security / Security gate`) and
-the workflow policy (`policy / Workflow policy`). Add `cve / NVD CVE scan` for a critical service.
+Calls the kit through the security caller kit init wrote: `security.yml` (a repository that deploys
+nothing), `build-deploy.yml` or `build-deploy-static.yml`. Each reports `security / Security gate`. The workflow
+policy check `policy / Workflow policy` comes with `build-deploy.yml` and `build-deploy-static.yml` only. **For a
+scan-only repository (`security.yml`), kit init does not write the policy caller**: copy `templates/policy.yml` to
+`.github/workflows/policy.yml`, pin it, and wait for its first green run before you apply this ruleset. If you
+do not add it, delete the `policy / Workflow policy` line from the ruleset below. A required check that never
+reports blocks every pull request. Add `cve / NVD CVE scan` for a critical service.
+
+Before you apply the ruleset, compare each `context` with the check names on your repository's last pull
+request (`gh pr checks <number>`). Every one must be there and green.
 
 ```json
 {

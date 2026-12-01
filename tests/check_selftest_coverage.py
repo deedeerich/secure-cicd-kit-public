@@ -239,7 +239,10 @@ def parse_args(argv):
 
 def main():
     a = parse_args(sys.argv[1:])
-    today = datetime.date.fromisoformat(a.today) if a.today else datetime.date.today()
+    # TODAY IS AN INPUT (KDEC-076): --today, else KIT_TODAY, else the UTC date.
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'scripts'))
+    import acceptance_scope
+    today = acceptance_scope.today(a.today)
     try:
         import yaml
     except ImportError:

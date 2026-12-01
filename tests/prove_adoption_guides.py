@@ -13,6 +13,10 @@ every pull request forever, and a risk without a mitigation is a worry, not a pl
         blocks deletion and force pushes, requires a pull request and status checks, has no bypass actor
     B2  every required check a ruleset names is a check the kit emits (the templates' derived names, or
         self-test's `Self-test required`)
+    B4  every check the application ruleset requires is emitted by a caller kit init writes, OR section 3
+        names the template that emits it and says kit init does not write it (adoption trial 2026-11-25:
+        `policy / Workflow policy` comes only from templates/policy.yml, which kit init never writes, so
+        the ruleset as written blocked every pull request of a kit-init repository forever)
     B3  only `main` needs approval (owner 2026-11-18, KDEC-073): the long-lived `dev` ruleset requires the
         same status checks and blocks deletion and force pushes, but requires NO approval (no approving
         review, no code-owner review, no last-push approval); START_HERE_KIT.md says the same
@@ -27,6 +31,7 @@ every pull request forever, and a risk without a mitigation is a worry, not a pl
     N3  a risk section without its mitigations is refused (the A1 rule, on a seeded copy)
     N4  a rollout plan that lets a missed SLA auto-approve, or gates legacy at walk before triage, is refused
     N5  a `dev` ruleset that requires an approval, or one that drops the status checks, is refused
+    N6  section 3 without the note for a check kit init does not wire is refused (the B4 rule, on a seeded copy)
 
 EXIT 0 all hold   1 any does not   2 PyYAML unavailable
 """
@@ -134,6 +139,67 @@ def ruleset_problems(rs, emitted):
     return probs
 
 
+KIT_INIT = os.path.join(ROOT, 'scripts', 'kit_init.py')
+
+
+def emitted_by_template(root):
+    """-> {template file name: {check name}} (the same derivation as check_branch_protection_profiles.emitted)."""
+    import glob
+    import check_branch_protection_profiles as CB
+    out = {}
+    for t in sorted(glob.glob(os.path.join(root, 'templates', '*.yml'))):
+        names = out.setdefault(os.path.basename(t), set())
+        for jid, job in (CB.load_yaml(t).get('jobs') or {}).items():
+            if not isinstance(job, dict):
+                continue
+            caller = CB.label(jid, job)
+            m = re.search(r'/\.github/workflows/([A-Za-z0-9._-]+\.ya?ml)@', str(job.get('uses') or ''))
+            if not m:
+                names.add(caller)
+                continue
+            callee = os.path.join(root, '.github', 'workflows', m.group(1))
+            if os.path.exists(callee):
+                for cid, cjob in (CB.load_yaml(callee).get('jobs') or {}).items():
+                    names.add('%s / %s' % (caller, CB.label(cid, cjob)))
+    return out
+
+
+def kit_init_templates():
+    return set(re.findall(r"render_template\('([A-Za-z0-9._-]+\.yml)'", io.open(KIT_INIT, encoding='utf-8').read()))
+
+
+SECURITY_CALLERS = ('security.yml', 'build-deploy.yml', 'build-deploy-static.yml')   # one per deploy shape
+ALWAYS = ('dependabot-config-check.yml',)                                            # every shape
+
+
+def application_wiring_problems(rs, bp_text, by_template, written):
+    """B4: per deploy shape kit init can write (one security caller plus the files every shape gets), a check
+    the application ruleset requires that this shape's files do not emit must be explained in section 3: the
+    template that emits it, and that kit init does not write it."""
+    probs = []
+    d = rs.get('main: application') or {}
+    sec = re.search(r'## 3\. A consumer application repository.*?(?=\n## )', bp_text, re.S)
+    sec = sec.group(0) if sec else ''
+    for caller in SECURITY_CALLERS:
+        if caller not in written:
+            probs.append('kit init no longer writes %s: update SECURITY_CALLERS' % caller)
+            continue
+        files = (caller,) + ALWAYS
+        have = set().union(*(by_template.get(f, set()) for f in files))
+        for r in d.get('rules') or []:
+            if r.get('type') != 'required_status_checks':
+                continue
+            for c in r['parameters']['required_status_checks']:
+                ctx = c['context']
+                if ctx in have:
+                    continue
+                srcs = sorted(t for t, names in by_template.items() if ctx in names)
+                if not any('templates/%s' % t in sec for t in srcs) or 'kit init does not write' not in sec:
+                    probs.append('%r: a repository kit init wires with %s never reports it (it comes from %s); '
+                                 'section 3 does not say so, so the ruleset blocks every pull request' % (ctx, caller, srcs))
+    return probs
+
+
 def dev_problems(rs, emitted, start_text):
     """KDEC-073: only main needs an approval; dev needs the checks, never an approval."""
     probs = []
@@ -185,6 +251,13 @@ def main():
     bad = json.loads(json.dumps(rs))
     bad['main: kit']['bypass_actors'] = [{'actor_id': 1, 'actor_type': 'Team', 'bypass_mode': 'always'}]
     check(any('bypass actor' in x for x in ruleset_problems(bad, emitted)), 'N2 a bypass actor is refused')
+    by_t, written = emitted_by_template(ROOT), kit_init_templates()
+    p = application_wiring_problems(rs, bp, by_t, written)
+    check(written and not p, 'B4 every required application check is wired by kit init, or section 3 says which '
+          'template adds it', p or 'kit init writes no template?')
+    cut = bp.replace('kit init does not write', 'kit init writes')
+    check(cut != bp and any('does not say so' in x for x in application_wiring_problems(rs, cut, by_t, written)),
+          'N6 section 3 without the note for a check kit init does not wire is refused')
     start = io.open(START, encoding='utf-8').read()
     p = dev_problems(rs, emitted, start)
     check(not p, 'B3 only main needs approval: the dev ruleset requires the checks and no approval; START_HERE says so', p)

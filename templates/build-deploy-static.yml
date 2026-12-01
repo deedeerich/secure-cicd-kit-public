@@ -179,6 +179,7 @@ jobs:
       routing_result: ${{ needs.security.outputs.routing_result }}
       controls_unavailable: ${{ needs.security.outputs.controls_unavailable }}
       advisory_causes: ${{ needs.security.outputs.advisory_causes }}
+      scanner_obligations: ${{ needs.security.outputs.scanner_obligations }}
       deploy_approval: ${{ needs.security.outputs.deploy_approval }}
       max_exception_renewals: ${{ needs.security.outputs.max_exception_renewals }}
       resource_group: ${{ vars.KIT_RESOURCE_GROUP }}
@@ -213,6 +214,7 @@ jobs:
       routing_result: ${{ needs.security.outputs.routing_result }}
       controls_unavailable: ${{ needs.security.outputs.controls_unavailable }}
       advisory_causes: ${{ needs.security.outputs.advisory_causes }}
+      scanner_obligations: ${{ needs.security.outputs.scanner_obligations }}
       deploy_approval: ${{ needs.security.outputs.deploy_approval }}
       max_exception_renewals: ${{ needs.security.outputs.max_exception_renewals }}
       resource_group: ${{ vars.KIT_RESOURCE_GROUP }}

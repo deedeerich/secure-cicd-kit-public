@@ -65,6 +65,12 @@ WHAT IT PROVES
     P18 connectors inventoried by name with their purpose (files; with --inventory-api, environments, secrets,
         variables)   N16 a token that cannot list: NOT_ESTABLISHED   P19/N17 teams listed, or NOT_ESTABLISHED
     M10 the never-overwrite guard
+  ADOPTION TRIAL 2026-11-25 (F-T6-1: kit init could not target a non-default base)
+    P20 --base dev: the kit-init branch starts from origin/dev, `gh pr create --base dev`, the base is added to the
+        callers' pull_request triggers (and the security caller's push trigger) so the gate runs on that pull
+        request, deploy environments still deploy from the default branch, the base is recorded in
+        .kit/settings.json and a re-run keeps it         N18 --base with a branch the remote does not have ->
+        KIT_INIT_PR_NOT_OPENED naming it, nothing written
   MUTANTS (each must be killed)
     M1  a job granted more than its callee requests      -> verify() names least privilege
     M2  a deploy caller without deployments: write        -> check_caller_permissions and R1 refuse
@@ -167,7 +173,11 @@ def run(target, *args, env=None):
     cmd = [sys.executable, os.path.join(ROOT, 'scripts', 'kit_init.py'), '--target', target, '--kit-repo', KIT_REPO,
            '--kit-sha', SHA] + list(args)
     out = os.path.join(target + '.out.json')
-    p = subprocess.run(cmd + ['--json', out], capture_output=True, text=True, env=env or os.environ.copy())
+    # TODAY IS INJECTED (KDEC-076): the overlay fixture's small-team record is dated 2026-11-07 and expires
+    # 2027-02-05; on the wall clock P12 would go red that day for nothing this kit changed.
+    env = dict(env or os.environ.copy())
+    env.setdefault('KIT_TODAY', '2026-11-07')
+    p = subprocess.run(cmd + ['--json', out], capture_output=True, text=True, env=env)
     res = json.load(io.open(out, encoding='utf-8')) if os.path.exists(out) else {}
     return p.returncode, res, p.stdout + p.stderr
 
@@ -899,6 +909,69 @@ def actionlint_mode(base):
     return 0
 
 
+def base_option(base):
+    print('ADOPTION TRIAL: --base (F-T6-1)')
+    remote = os.path.join(base, 'remote-base.git')
+    subprocess.run(['git', 'init', '-q', '--bare', remote], check=True)
+    d = make_repo(base, 'baseapp', FIXTURES['python'], remote=None)
+    g = ['git', '-C', d]
+    ident = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid']
+    subprocess.run(g + ['remote', 'add', 'origin', remote], check=True)
+    subprocess.run(g + ['push', '-q', 'origin', 'main'], check=True)
+    subprocess.run(g + ['checkout', '-q', '-b', 'dev'], check=True)
+    io.open(os.path.join(d, 'DEV_ONLY.txt'), 'w', encoding='utf-8').write('dev\n')
+    subprocess.run(g + ['add', '-A'], check=True)
+    subprocess.run(g + ident + ['commit', '-qm', 'dev only'], check=True)
+    subprocess.run(g + ['push', '-q', 'origin', 'dev'], check=True)
+    dev_tip = subprocess.run(g + ['rev-parse', 'dev'], capture_output=True, text=True).stdout.strip()
+    subprocess.run(g + ['checkout', '-q', 'main'], check=True)
+    os.makedirs(os.path.join(base, 'base-gh'))
+    log, gh = gh_stub(os.path.join(base, 'base-gh'))
+    env = dict(os.environ, KIT_INIT_GH=gh)
+    rc, res, out = run(d, '--repo', 'acme/baseapp', '--host', 'github.com', '--base', 'dev', env=env)
+    check(rc == 0 and res.get('state') == KI.OK_PR, 'P20 --base dev: KIT_INIT_PR_OPENED', out[-600:])
+    want = 'kit-init/' + SHA[:12]
+    parent = subprocess.run(['git', '-C', remote, 'rev-parse', want + '^'], capture_output=True, text=True).stdout.strip()
+    check(parent == dev_tip, 'P20 the kit-init branch starts from origin/dev, not the checked-out main', (parent, dev_tip))
+    calls = [json.loads(l) for l in io.open(log, encoding='utf-8')] if os.path.exists(log) else []
+    create = [c['argv'] for c in calls if c['argv'][:2] == ['pr', 'create']]
+    check(len(create) == 1 and '--base' in create[0] and create[0][create[0].index('--base') + 1] == 'dev',
+          'P20 gh pr create --base dev', create)
+    wf = yaml.safe_load(io.open(os.path.join(d, '.github', 'workflows', 'security.yml'), encoding='utf-8'))
+    on = wf.get('on') or wf.get(True) or {}
+    check('dev' in (on.get('pull_request') or {}).get('branches', []) and 'dev' in (on.get('push') or {}).get('branches', [])
+          and 'main' in on['pull_request']['branches'], 'P20 the base is in the security caller triggers', on)
+    settings = json.load(io.open(os.path.join(d, '.kit', 'settings.json'), encoding='utf-8'))
+    check((settings.get('pr_base') or {}).get('name') == 'dev' and settings['default_branch']['name'] == 'main',
+          'P20 .kit/settings.json records the base; the default branch stays main', settings.get('pr_base'))
+    spec = json.load(io.open(os.path.join(d, '.kit', 'environments.json'), encoding='utf-8'))
+    check(all(e.get('deployment_branches', ['main']) == ['main'] for e in spec.get('environments', [])),
+          'P20 deploy environments still deploy from the default branch only')
+    subprocess.run(g + ['checkout', '-q', 'main'], check=True)
+    rc, res, out = run(d, '--repo', 'acme/baseapp', '--host', 'github.com', env=env)
+    wf = yaml.safe_load(io.open(os.path.join(d, '.github', 'workflows', 'security.yml'), encoding='utf-8'))
+    on = wf.get('on') or wf.get(True) or {}
+    check(rc == 0 and 'dev' in (on.get('pull_request') or {}).get('branches', []),
+          'P20 a re-run without --base keeps the recorded base', out[-400:])
+    # N18 a base the remote does not have
+    d2 = make_repo(base, 'baseapp2', FIXTURES['python'], remote=None)
+    remote2 = os.path.join(base, 'remote-base2.git')
+    subprocess.run(['git', 'init', '-q', '--bare', remote2], check=True)
+    subprocess.run(['git', '-C', d2, 'remote', 'add', 'origin', remote2], check=True)
+    subprocess.run(['git', '-C', d2, 'push', '-q', 'origin', 'main'], check=True)
+    rc, res, out = run(d2, '--repo', 'acme/baseapp2', '--host', 'github.com', '--base', 'nosuch-branch', env=env)
+    check(rc == 1 and res.get('state') == KI.PR_NOT_OPENED and 'nosuch-branch' in out and
+          not os.path.exists(os.path.join(d2, '.github', 'workflows', 'security.yml')),
+          'N18 --base with a branch the remote lacks: KIT_INIT_PR_NOT_OPENED naming it, nothing written', out[-400:])
+    # a deploy caller: the pull_request trigger gains the base, the push trigger (a push deploys) never does
+    d3 = make_repo(base, 'baseapp3', FIXTURES['container'])
+    rc, res, out = run(d3, '--repo', 'acme/baseapp3', '--host', 'github.com', '--base', 'dev', '--dry-run')
+    wf = yaml.safe_load(io.open(os.path.join(d3, '.github', 'workflows', 'build-deploy.yml'), encoding='utf-8'))
+    on = wf.get('on') or wf.get(True) or {}
+    check(rc == 0 and 'dev' in on['pull_request']['branches'] and on['push']['branches'] == ['main'],
+          'P20 a deploy caller: the base joins pull_request only; push (which deploys) stays the default branch', on)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--actionlint', action='store_true', help='only P2: actionlint over the generated workflows')
@@ -922,6 +995,7 @@ def main():
             what_how_why(base)
             overlay_mutants(base)
             codeowners_and_connectors(base)
+            base_option(base)
     finally:
         shutil.rmtree(base, ignore_errors=True)
     if FAILS:

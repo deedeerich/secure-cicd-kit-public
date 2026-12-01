@@ -100,6 +100,8 @@
   "corpus_family_outcome": "internal: the outcome of a kit scanner-corpus probe, run by kit maintainers only",
   "toolchain_currency": "internal: declared but not implemented; no run emits it",
   "local_tool_pin": "internal: printed only by the kit maintainers' local battery, never a consumer pipeline",
+  "release_unknown_gate": "internal: printed only by the kit's own self-test sweep at a release, never a consumer pipeline",
+  "acceptance_verdict": "internal: how the kit's own checks decide an expired dated acceptance, never a consumer pipeline",
   "finding_subject": "internal: what a finding is about, a field of the evidence model, not an outcome",
   "identity_refusal": "internal: why a durable finding identity was not computed, read by the ledger and its proofs",
   "identity_scope": "internal: how far a finding identity may be trusted, a field of the evidence model",
@@ -3787,6 +3789,12 @@
    "why": "If what is required is unknown, no result can be read as complete.",
    "fix": "Re-run; if it persists, the kit copy may be broken or out of date: update the pinned kit SHA or tell the platform team.",
    "link": "docs/operations/FAILURE_MODES.md"
+  },
+  "promotion_gate.PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN": {
+   "what": "A security scanner this application must be scanned with did not run for this build (or nothing covered what it checks), so it cannot go to production.",
+   "why": "Production only takes builds whose required checks ran. A check another approved scanner fully covered is fine; a check nobody ran is not a clean one.",
+   "fix": "Rebuild with the scanner restored (token, connection or licence) and redeploy through test and uat, or have a second person approve a time-bound exception for that obligation in .security/promotion-policy.json (required_scanner_exceptions) on the default branch.",
+   "link": "docs/adoption/USAGE.md"
   }
  }
 }

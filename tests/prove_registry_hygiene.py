@@ -174,7 +174,11 @@ def main():
     except ImportError:
         print('UNKNOWN: PyYAML unavailable.')
         return 2
-    today = datetime.date.today()
+    # TODAY IS AN INPUT (KDEC-076): --today, else KIT_TODAY, else the UTC date.
+    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+    import acceptance_scope
+    argv = sys.argv[1:]
+    today = acceptance_scope.today(argv[argv.index('--today') + 1] if '--today' in argv[:-1] else None)
     bad = []
     h1(bad)
     h2(bad)

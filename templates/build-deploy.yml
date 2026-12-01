@@ -396,6 +396,7 @@ jobs:
       # weakening_expires (KDEC-036) -- and this job's GitHub environment requires reviewers. A gap on an UNVERIFIED range is
       # recorded and proceeds until a seeded corpus proves the range.
       advisory_causes: ${{ needs.security.outputs.advisory_causes }}
+      scanner_obligations: ${{ needs.security.outputs.scanner_obligations }}
       # What the policy register demands of this environment's reviewers (named groups, self-review
       # prevented). The deploy reads the environment's protection rules back and, at uat/prod,
       # refuses before login when they fall short; empty still demands one reviewer there.
@@ -445,6 +446,7 @@ jobs:
       routing_result: ${{ needs.verdict.outputs.deploy_routing_result }}
       controls_unavailable: ${{ needs.security.outputs.controls_unavailable }}
       advisory_causes: ${{ needs.security.outputs.advisory_causes }}
+      scanner_obligations: ${{ needs.security.outputs.scanner_obligations }}
       deploy_approval: ${{ needs.security.outputs.deploy_approval }}
       max_exception_renewals: ${{ needs.security.outputs.max_exception_renewals }}
       resource_group: ${{ vars.KIT_RESOURCE_GROUP }}
@@ -483,6 +485,7 @@ jobs:
       routing_result: ${{ needs.verdict.outputs.deploy_routing_result }}
       controls_unavailable: ${{ needs.security.outputs.controls_unavailable }}
       advisory_causes: ${{ needs.security.outputs.advisory_causes }}
+      scanner_obligations: ${{ needs.security.outputs.scanner_obligations }}
       deploy_approval: ${{ needs.security.outputs.deploy_approval }}
       max_exception_renewals: ${{ needs.security.outputs.max_exception_renewals }}
       resource_group: ${{ vars.KIT_RESOURCE_GROUP }}

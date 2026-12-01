@@ -244,6 +244,46 @@ dispatch promote_from_run_id=<run> promote_from_environment=test ─▶ promote 
 | `PROMOTION_REFUSED_SOURCE_AMBIGUOUS` | the source run recorded this digest for two targets in the environment |
 | `PROMOTION_REFUSED_SOURCE_TARGET_MISMATCH` | `promote_from_target_resource_id` is set and the source run has no record for that target |
 | `PROMOTION_REFUSED_SOURCE_TARGET_REQUIRED` | a uat or prod promotion left `promote_from_target_resource_id` empty (migration: set it; break-glass does not lift this) |
+| `PROMOTION_REFUSED_EVIDENCE_MISSING` | uat/prod: evidence the target requires for this digest (security gate, SBOM, attestation) is missing or was cancelled (KDEC-070) |
+| `PROMOTION_REFUSED_EVIDENCE_DIGEST` | uat/prod: the evidence is bound to another digest than the one promoted |
+| `PROMOTION_REFUSED_EVIDENCE_STALE` | uat/prod: the evidence is older than the target allows (`max_evidence_age_days`, default 30, PROPOSED) or undated |
+| `PROMOTION_REFUSED_EXCEPTION_INVALID` | uat/prod: an exception the digest relied on expired, has no expiry, or was revoked |
+| `PROMOTION_REFUSED_APPROVAL_STATE` | uat/prod: the predecessor's approval was rejected, or a uat predecessor was not approved |
+| `PROMOTION_REFUSED_TARGET_POLICY` | uat/prod: the target's policy refuses the recorded gate route or an advisory cause, or the policy file could not be read |
+| `PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN` | prod (or a tier that opts in): an applicable required scanner did not run, no other qualified provider satisfied its obligation, and no valid authorised exception permits it (owner ruling 2026-11-25) |
+
+**What a uat or prod promotion re-evaluates (KDEC-070).** Nothing is rescanned: the promotion re-judges the
+evidence bound to the exact digest (`provenance.evidence_binding`) against the target's policy, read from
+`.security/promotion-policy.json` on the default branch (absent: the kit default; present but unreadable:
+`PROMOTION_REFUSED_TARGET_POLICY`):
+
+```json
+{"tiers": {"prod": {"required_evidence": ["security-gate", "sbom", "attestation"],
+                    "max_evidence_age_days": 30,
+                    "accepted_gate_routes": ["PROCEED", "PROCEED_WITH_ADVISORY"],
+                    "refuse_advisory_causes": [],
+                    "required_scanner_exceptions": [
+                      {"obligation": "dast", "exception_ref": "SEC-123", "requested_by": "app-lead",
+                       "approved_by": "security-lead", "expires": "2026-12-31"}]}}}
+```
+
+- **Evidence age.** `max_evidence_age_days` per tier; the kit default is 30 days
+  (`DEFAULT_MAX_EVIDENCE_AGE_DAYS` in `scripts/promotion.py`). **30 is PROPOSED, not ratified by the owner**: set
+  your own per tier. A tier object you write replaces the kit default for that tier, so state every key you rely on.
+- **A required scanner that did not run blocks production** (owner ruling, 2026-11-25). The security gate's
+  `scanner_obligations` output (pass it to the deploy reusable beside `advisory_causes`; the templates do) is
+  recorded in the record's provenance. Into prod the gate refuses `PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN`
+  when an obligation was left `UNAVAILABLE`, `PARTIAL` or `COVERAGE_GAP`, or a gap acceptance has expired since
+  the build. It is **not** a refusal when another qualified provider satisfied the same obligation (the obligation
+  reads `SATISFIED` even though one provider's token was gone). A record with no obligation evidence (a caller that
+  does not pass `scanner_obligations`, or a record from before this change) is judged by the gate's advisory cause:
+  `SCANNER_DID_NOT_RUN` refuses, because no other provider is shown to have satisfied it. prod cannot switch this
+  off; another tier opts in with `refuse_required_scanner_not_run: true`.
+- **The exception** is explicit and on the default branch (so a pull request cannot grant itself one): it names the
+  obligation (or `"*"` together with a `digest`, for one artefact only), a reference, the requester, an approver who
+  is neither the requester nor a bot, and an expiry; a revocation of kind `exception` matching its reference
+  withdraws it. Break-glass does not lift this refusal.
+
 
 Records are scoped to ONE deployment target: two apps sharing a repository and an environment name
 each resolve only their own records (artifact `kit-promotion-record-<env>--<hash of target>`; records

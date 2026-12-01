@@ -30,6 +30,9 @@ WHAT IT PROVES
           a result file that does not parse              -> rc 1
           a probe that executed and detected nothing     -> rc 1
           the accepted, dated depcheck gap, unexpired    -> rc 0 and reported as accepted
+          the same gap the day after it expires, at a release -> rc 1, named EXPIRED
+        "today" is INJECTED (KIT_TODAY), derived from the shipped expiry, never read from the clock
+        (owner ruling 2026-12-01: M4 went red on PR #23 when the UTC date passed 2026-11-30)
     M5  the depcheck leg (and only it) receives the repository's NVD_API_KEY, updates the NVD
         database with it, has a longer time limit for that download, and reports DETECT only
         for a SARIF that holds a result -- never for the file merely existing
@@ -127,7 +130,10 @@ def render_script(doc):
     return None
 
 
-def run_render(script, results, work):
+def run_render(script, results, work, today, mode='release'):
+    """Run the step as shipped. TODAY IS INJECTED (KIT_TODAY; owner ruling 2026-12-01): M4 went red on
+    PR #23 at 00:00Z 2026-12-01 because this read the wall clock against a dated acceptance. The run is
+    a release unless `mode` says otherwise, so every expired acceptance in scope applies."""
     probes = os.path.join(work, 'probes')
     os.makedirs(probes)
     for pid, data in results.items():
@@ -135,9 +141,11 @@ def run_render(script, results, work):
             fh.write(data if isinstance(data, str) else json.dumps(data))
     summary = os.path.join(work, 'summary.md')
     open(summary, 'w').close()
+    env = dict(os.environ, GITHUB_STEP_SUMMARY=summary, PYTHONUTF8='1', KIT_TODAY=today,
+               ACCEPTANCE_MODE=mode, PYTHONPATH=os.path.join(ROOT, 'scripts'))
+    env.pop('ACCEPTANCE_CHANGED', None)
     p = subprocess.run([sys.executable, '-c', script], cwd=work, capture_output=True, text=True,
-                       encoding='utf-8', errors='replace',
-                       env=dict(os.environ, GITHUB_STEP_SUMMARY=summary, PYTHONUTF8='1'))
+                       encoding='utf-8', errors='replace', env=env)
     return p.returncode, p.stdout + p.stderr
 
 
@@ -755,20 +763,28 @@ def main():
             bad.append('M3 the matrix roster %s is not the probe matrix %s' % (roster, ids))
         good = {pid: {'id': pid, 'exec': 'ok', 'detect': 'ok', 'artifact': 'ok', 'note': 'seeded'}
                 for pid in ids}
+        # "Today" is derived from the shipped acceptance, never read from the clock: its last day
+        # (unexpired) and the day after (expired). tests/prove_acceptance_scope.py proves the scope.
+        em = re.search(r'"depcheck":\s*\{"expires":\s*"(\d{4}-\d{2}-\d{2})"', script)
+        if not em:
+            bad.append('M4 no dated depcheck acceptance in the matrix step')
+        import datetime
+        last = em.group(1) if em else '2000-01-01'
+        after = (datetime.date.fromisoformat(last) + datetime.timedelta(days=1)).isoformat()
+        gap = dict(good, depcheck=dict(good.get('depcheck', {}), detect='fail', artifact='fail'))
         cases = [
-            ('all proven', dict(good), 0, None),
-            ('a result file absent', {k: v for k, v in good.items() if k != 'gosec'}, 1, 'gosec'),
-            ('a result file unparseable', dict(good, osv='{"id": "osv", "exec": '), 1, 'osv'),
+            ('all proven', dict(good), 0, None, last),
+            ('a result file absent', {k: v for k, v in good.items() if k != 'gosec'}, 1, 'gosec', last),
+            ('a result file unparseable', dict(good, osv='{"id": "osv", "exec": '), 1, 'osv', last),
             ('executed, detected nothing', dict(good, trivy=dict(good['trivy'], detect='fail')),
-             1, 'trivy'),
-            ('accepted depcheck gap', dict(good, depcheck=dict(good.get('depcheck', {}),
-                                                               detect='fail', artifact='fail')),
-             0, 'accepted'),
+             1, 'trivy', last),
+            ('accepted depcheck gap', gap, 0, 'accepted', last),
+            ('expired depcheck gap, release', gap, 1, 'EXPIRED', after),
         ]
         work = tempfile.mkdtemp(prefix='vs-matrix-')
         try:
-            for i, (label, results, want, named) in enumerate(cases):
-                rc, out = run_render(script, results, os.path.join(work, str(i)))
+            for i, (label, results, want, named, today) in enumerate(cases):
+                rc, out = run_render(script, results, os.path.join(work, str(i)), today)
                 ok = rc == want and (named is None or named in out)
                 print('  M4 %-30s rc=%s %s' % (label, rc, 'ok' if ok else 'WRONG'))
                 if not ok:

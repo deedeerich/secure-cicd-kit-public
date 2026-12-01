@@ -17,6 +17,22 @@ from __future__ import annotations
 import argparse, datetime, glob, json, os, sys
 import yaml
 
+# An expired deferral blocks only a release and a change that touches what it covers (owner ruling
+# 2026-12-01); scripts/acceptance_scope.py decides it, for this file and validate-scanners.yml alike.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import acceptance_scope as A  # noqa: E402
+
+
+def deferral_scope(cap: str, d: dict) -> list[str]:
+    """-> the paths a capability's deferral covers: every artifact registered with the capability
+    (a workflow file, or a composite action's directory) plus any `scope` globs the deferral adds."""
+    out = []
+    for art, caps in CAPABILITY_REGISTRY.items():
+        if cap in caps:
+            out.append(f".github/actions/{art[7:]}/**" if art.startswith("action:")
+                       else f".github/workflows/{art}")
+    return out + list(d.get("scope") or [])
+
 # ---------------------------------------------------------------- registries
 
 # Declared per artifact. New artifact with no entry => VALIDATION_COVERAGE_GAP.
@@ -1143,11 +1159,17 @@ def main() -> int:
                          "depending on the day the suite happens to run")
     a = ap.parse_args()
 
-    today = (datetime.date.fromisoformat(a.today) if a.today else datetime.date.today())
+    # TODAY IS AN INPUT: --today, else KIT_TODAY, else the UTC date (scripts/acceptance_scope.py).
+    today = A.today(a.today)
+    # A release unless the run says it is a change (ACCEPTANCE_MODE=change, set by self-test from the
+    # event); the change's files come from ACCEPTANCE_CHANGED, and an unreadable list touches all.
+    mode = os.environ.get("ACCEPTANCE_MODE") or A.RELEASE
+    changed = A.read_changed(os.environ.get("ACCEPTANCE_CHANGED"))
 
     arts, _ = discover()
     blocking: list[str] = []      # act now
     accepted: list[dict] = []     # dated, owned, not yet expired
+    warned: list[str] = []        # expired, outside this change's scope: a warning, not a renewal
     rows: list[dict] = []
 
     classified: set[str] = set()
@@ -1188,8 +1210,13 @@ def main() -> int:
             blocking.append(f"deferral for `{cap}` has an unparseable expires: {d['expires']!r}")
             return
         if exp < today:
+            v, why = A.verdict(exp, today, mode, deferral_scope(cap, d), changed)
+            if v == A.EXPIRED_WARN:
+                warned.append(f"deferral for `{cap}` EXPIRED {d['expires']} "
+                              f"({(today - exp).days}d ago): {why}")
+                return
             blocking.append(f"deferral for `{cap}` EXPIRED {d['expires']} "
-                            f"({(today - exp).days}d ago). Prove it, or make a fresh dated "
+                            f"({(today - exp).days}d ago; {why}). Prove it, or make a fresh dated "
                             f"decision — silence must not renew a deferral.")
             return
         if any(x["capability"] == cap for x in accepted):
@@ -1299,6 +1326,8 @@ def main() -> int:
             for b in blocking:
                 print(f"  ! {b}")
 
+    for w in warned:
+        print(f"::warning title=Deferral expired (outside this change's scope)::{w}")
     for d in accepted:
         if d["days"] <= DEFERRAL_WARN_DAYS:
             print(f"::warning title=Deferral expiring::`{d['capability']}` goes BLOCKING in "

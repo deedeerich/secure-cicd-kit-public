@@ -97,7 +97,10 @@ def main():
             print('  %-32s problems=%d %s' % (label, len(problems), 'ok' if ok else 'WRONG'))
             if not ok:
                 bad.append('%s: want %s named, got %s' % (label, want or 'none', problems))
-        problems, counts = census(ROOT, datetime.date.today())
+        # The real repository's dated deferrals, on an INJECTED today (KDEC-076): KIT_TODAY, else UTC.
+        sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+        import acceptance_scope
+        problems, counts = census(ROOT, acceptance_scope.today())
         print('  %-32s problems=%d run=%d runtime=%d unwired=%d'
               % ('P7 the real repository', len(problems), counts['run'], counts['runtime'],
                  counts['unwired']))

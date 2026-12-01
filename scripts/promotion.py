@@ -87,11 +87,20 @@ REVOCATION_KINDS = ('digest', 'signer', 'approval', 'test-evidence', 'exception'
 TARGET_POLICY_PATH = '.security/promotion-policy.json'
 EVIDENCE_KINDS = ('security-gate', 'sbom', 'attestation')
 ACCEPTED_GATE_ROUTES = ('PROCEED', 'PROCEED_WITH_ADVISORY')
+# KDEC-070 evidence age. PROPOSED, NOT RATIFIED: 30 days is the lane's default, pending the owner. A target
+# sets its own as `max_evidence_age_days` in .security/promotion-policy.json; this is only the fallback.
+DEFAULT_MAX_EVIDENCE_AGE_DAYS = 30
+# OWNER-APPROVED 2026-11-25 (KDEC-070): an applicable required scanner that did not run BLOCKS PRODUCTION
+# unless another qualified provider satisfied the same obligation, or an explicitly authorised valid
+# exception (`required_scanner_exceptions` in the target policy, on the default branch) permits it. prod
+# always applies it; another tier opts in with `refuse_required_scanner_not_run: true`.
 DEFAULT_TARGET_POLICY = {
-    'uat': {'required_evidence': list(EVIDENCE_KINDS), 'max_evidence_age_days': 30,
-            'accepted_gate_routes': list(ACCEPTED_GATE_ROUTES), 'refuse_advisory_causes': []},
-    'prod': {'required_evidence': list(EVIDENCE_KINDS), 'max_evidence_age_days': 30,
-             'accepted_gate_routes': list(ACCEPTED_GATE_ROUTES), 'refuse_advisory_causes': []},
+    'uat': {'required_evidence': list(EVIDENCE_KINDS), 'max_evidence_age_days': DEFAULT_MAX_EVIDENCE_AGE_DAYS,
+            'accepted_gate_routes': list(ACCEPTED_GATE_ROUTES), 'refuse_advisory_causes': [],
+            'refuse_required_scanner_not_run': False},
+    'prod': {'required_evidence': list(EVIDENCE_KINDS), 'max_evidence_age_days': DEFAULT_MAX_EVIDENCE_AGE_DAYS,
+             'accepted_gate_routes': list(ACCEPTED_GATE_ROUTES), 'refuse_advisory_causes': [],
+             'refuse_required_scanner_not_run': True},
 }
 OUTCOME_ALLOWED, OUTCOME_REFUSED = 'ALLOWED', 'REFUSED'
 # R08 (external review 2026-11-07): every listing pages to its end (Link rel="next", the API host only,
@@ -153,6 +162,9 @@ REFUSALS = {
                                         'not approved',
     'PROMOTION_REFUSED_TARGET_POLICY': 'the target environment\'s policy refuses this digest\'s recorded gate '
                                        'route or advisory cause, or the policy could not be read',
+    'PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN': 'an applicable required scanner did not run for this digest, no '
+                                                  'other qualified provider satisfied its obligation, and no valid '
+                                                  'authorised exception permits it: production refuses',
 }
 # What break-glass may override at the gate, and what nothing overrides. A revoked signer, a
 # substituted digest or a build from another branch is not an emergency the exception covers.
@@ -570,6 +582,63 @@ def reevaluate(rec, ctx, refuse):
     bad = sorted(causes & set(pol.get('refuse_advisory_causes') or []))
     if bad:
         refuse('PROMOTION_REFUSED_TARGET_POLICY', 'the build carried %s, which %s refuses' % (', '.join(bad), tier))
+    if tier == 'prod' or pol.get('refuse_required_scanner_not_run') is True:
+        for why in scanners_not_run(rec, ctx, pol, revoked, today):
+            refuse('PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN', why)
+
+
+def parse_obligations(text):
+    """The security gate's obligation view 'STATE;unsatisfied tokens;accepted tokens' -> dict, '' -> None."""
+    if not (text or '').strip():
+        return None
+    p = (text.split(';') + ['', ''])[:3]
+    return {'state': p[0].strip() or None, 'unsatisfied': p[1].split(), 'accepted': p[2].split()}
+
+
+def scanner_exception(name, ctx, pol, revoked, today):
+    """-> None if a valid authorised exception in the target policy permits obligation `name`, else why not."""
+    why = 'no exception in %s names it' % TARGET_POLICY_PATH
+    for e in pol.get('required_scanner_exceptions') or []:
+        e = e if isinstance(e, dict) else {}
+        ob, dg = str(e.get('obligation') or ''), e.get('digest')
+        if not (ob == name or (ob == '*' and dg)) or (dg and dg != ctx['digest']):
+            continue
+        ref, req, appr, exp = (str(e.get(k) or '').strip() for k in
+                               ('exception_ref', 'requested_by', 'approved_by', 'expires'))
+        d = parse_day(exp)
+        if not (ref and req and appr) or d is None:
+            why = 'exception %s lacks a reference, requester, approver or expiry' % (ref or '?')
+        elif appr == req or appr.endswith('[bot]'):
+            why = 'exception %s is not approved by someone other than the requester and not a bot' % ref
+        elif d < today:
+            why = 'exception %s expired %s' % (ref, exp)
+        elif ref in revoked:
+            why = 'exception %s was revoked' % ref
+        else:
+            return None
+    return why
+
+
+def scanners_not_run(rec, ctx, pol, revoked, today):
+    """-> [why] for each required obligation left unsatisfied that nothing valid permits (owner 2026-11-25)."""
+    prov = rec.get('provenance') or {}
+    obl = prov.get('scanner_obligations')
+    if isinstance(obl, dict):
+        names = list(obl.get('unsatisfied') or [])
+        for a in obl.get('accepted') or []:
+            until = parse_day(a.rsplit('until-', 1)[-1].rstrip(')'))
+            if until is None or until < today:
+                names.append(a)
+    else:
+        names = ['SCANNER_DID_NOT_RUN'] if 'SCANNER_DID_NOT_RUN' in (prov.get('advisory_causes') or []) else []
+    out = []
+    for t in names:
+        why = scanner_exception(t.split('(', 1)[0], ctx, pol, revoked, today)
+        if why:
+            out.append('%s: %s%s' % (t, why, '' if isinstance(obl, dict) else
+                                     ' (the record carries no obligation evidence, so no other provider is shown '
+                                     'to have satisfied it)'))
+    return out
 
 
 # ----------------------------------------------------------------------------- the judgement
@@ -1164,7 +1233,8 @@ def cmd_record(a):
                           'build-evidence-%s' % (meta.get('run_id') or env('github_run_id'))) if x],
                       'gate_routing_result': env('routing_result') or None,
                       'controls_unavailable': [c for c in env('controls_unavailable').split(',') if c.strip()],
-                      'advisory_causes': [c for c in env('advisory_causes').split(',') if c.strip()]}
+                      'advisory_causes': [c for c in env('advisory_causes').split(',') if c.strip()],
+                      'scanner_obligations': parse_obligations(env('scanner_obligations'))}
     provenance['attestation_outcome'] = env('attestation_outcome') or None
     # KDEC-070: the evidence of THIS digest, bound to it. A promotion carries its source's binding unchanged
     # (no rescan); a build deploy binds what its own gate, SBOM and attestation produced.

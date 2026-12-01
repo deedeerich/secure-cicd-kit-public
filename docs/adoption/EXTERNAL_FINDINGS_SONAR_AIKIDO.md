@@ -26,6 +26,12 @@ with the pull it read.
 Starter: `templates/external-findings.yml`. The kit's own copy, `.github/workflows/external-findings.yml`,
 runs only on dispatch, because this repository holds neither secret.
 
+> **Removing a token does not remove the control (KDEC-069).** If your organisation adopted the tool
+> (`provider_lifecycle` in `scanner-obligations.json`), a missing token makes it `UNAVAILABLE`: advisory at crawl,
+> refused at walk and run, and a block at production promotion unless another provider covers the obligation.
+> When the tool is not renewed or is replaced, add its one-line `RETIRED` record. Its open findings close only on a
+> replacement's result that shows equivalence. `docs/operations/SCANNER_OBLIGATIONS.md`.
+
 ## Secrets (the owner sets them; never printed, masked before anything runs)
 
 | secret | what it is |

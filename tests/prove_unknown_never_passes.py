@@ -14,8 +14,16 @@ sweep printed "PASS ... none failed" over tests that exited 2, and read any exit
   U3  the battery: rc 0 PASS, rc 2 UNKNOWN, anything else FAIL; --strict turns UNKNOWN into exit 2
   U4  the tree-clean sweep names every test that exited 2 as UNKNOWN (never inside its PASS line) and fails
       on an exit that is neither 0, 1 nor 2
+  U5  AT A RELEASE A HOSTED UNKNOWN BLOCKS (KDEC-074, owner-approved 2026-11-30; M2 decided): when the sweep runs
+      for a release (KIT_SWEEP_RELEASE=true: a push to the default branch, or a pull request into it) a test that
+      exited 2 fails the sweep (exit 2, RELEASE_BLOCKED_UNKNOWN, named) unless the sweep's closed table
+      UNKNOWN_DECIDED_ELSEWHERE says where its verdict is decided -- and that entry is held true here: a `job`
+      entry names a job "Self-test required" needs that runs the test at the top level; a `person` entry is a
+      test self-test.yml never runs. The self-test step sets KIT_SWEEP_RELEASE from the event, and a pull request
+      into any other branch (the dev trunk) still reports UNKNOWN without failing.
   MUTANTS (each must be caught): a swallowed check line; a check moved to a job the required check does not
-      need; the battery reading rc 2 as PASS; the sweep folding rc 2 into its pass.
+      need; the battery reading rc 2 as PASS; the sweep folding rc 2 into its pass; a release sweep passing an
+      undeclared UNKNOWN; a table entry naming a job that does not run the test.
 
 EXIT 0 all hold   1 any does not   2 PyYAML unavailable
 """
@@ -117,6 +125,62 @@ def sweep_problems(S):
     return probs
 
 
+def runs_top_level(wf, jid, test):
+    j = wf['jobs'].get(jid) or {}
+    for s in j.get('steps') or []:
+        for line in (s.get('run') or '').splitlines():
+            if not line.strip().startswith('#') and re.search(r'(?:^|\s)python3?\s+tests/' + re.escape(test) + r'(?:\s|$)', line):
+                return True
+    return False
+
+
+def release_problems(S, wf):
+    """U5: at a release an UNKNOWN blocks unless the closed table says, truly, where its verdict is decided."""
+    probs = []
+    table = getattr(S, 'UNKNOWN_DECIDED_ELSEWHERE', None)
+    if not isinstance(table, dict):
+        return ['the sweep has no UNKNOWN_DECIDED_ELSEWHERE table: a release cannot tell a decided UNKNOWN from a gap']
+    try:
+        line, code = S.summary([], [], ['prove_undeclared.py'], release=True)
+    except TypeError:
+        return ["the sweep's summary takes no release flag: a hosted UNKNOWN never blocks a release"]
+    if code != 2 or 'RELEASE_BLOCKED_UNKNOWN' not in line or 'prove_undeclared.py' not in line:
+        probs.append('a release sweep over an undeclared UNKNOWN is %r (exit %r), not exit 2 naming it' % (line, code))
+    line, code = S.summary([], [], ['prove_undeclared.py'], release=False)
+    if code != 0:
+        probs.append('a non-release sweep (a pull request into the dev trunk) fails on an UNKNOWN (exit %r)' % code)
+    if table:
+        line, code = S.summary([], [], sorted(table), release=True)
+        if code != 0:
+            probs.append('a release sweep refuses UNKNOWNs its own table declares decided elsewhere (%r)' % line)
+    line, code = S.summary([], [('prove_y.py', 1, '')], ['prove_undeclared.py'], release=True)
+    if code != 1:
+        probs.append('a release sweep with a failed test does not exit 1 (%r)' % code)
+    req = required_jobs(wf)
+    for test, (kind, where) in sorted(table.items()):
+        if kind == 'job':
+            if where not in req:
+                probs.append('%s: decided in job %r, which "Self-test required" does not need' % (test, where))
+            elif not runs_top_level(wf, where, test):
+                probs.append('%s: job %r does not run it at the top level' % (test, where))
+        elif kind == 'person':
+            if any(runs_top_level(wf, jid, test) for jid in wf['jobs']):
+                probs.append('%s: declared person-run, but self-test.yml runs it' % test)
+        else:
+            probs.append('%s: kind %r is neither job nor person' % (test, kind))
+    step = None
+    for s in (wf['jobs'].get('tree-clean') or {}).get('steps') or []:
+        if 'tests/prove_tests_leave_tree_clean.py' in (s.get('run') or ''):
+            step = s
+    env = str(((step or {}).get('env') or {}).get('KIT_SWEEP_RELEASE', ''))
+    if "github.event_name == 'push'" not in env or 'github.base_ref == github.event.repository.default_branch' not in env:
+        probs.append('the sweep step does not set KIT_SWEEP_RELEASE from the event (push, or a pull request into '
+                     'the default branch): %r' % env)
+    if 'tree-clean' not in req:
+        probs.append('the sweep job is not needed by "Self-test required"')
+    return probs
+
+
 def main():
     try:
         import yaml
@@ -138,6 +202,8 @@ def main():
     check(not p, 'U3 the battery: 0 PASS, 2 UNKNOWN, anything else FAIL; --strict fails UNKNOWN', p)
     p = sweep_problems(S)
     check(not p, 'U4 the tree-clean sweep names an exit 2 as UNKNOWN and fails any exit that is not 0, 1 or 2', p)
+    p = release_problems(S, wf)
+    check(not p, 'U5 at a release a hosted UNKNOWN blocks unless the table truly says where it is decided', p)
 
     print('Mutants (each must be caught):')
     bad = copy.deepcopy(wf)
@@ -157,11 +223,23 @@ def main():
         verdict_of = staticmethod(lambda rc: 'FAIL' if rc in (1, 'timeout') else 'PASS')
         summary = staticmethod(lambda d, f, u: ('PASS: none failed', 1 if f else 0))
     check(bool(sweep_problems(FakeS)), 'M4 the sweep folding rc 2 into its pass is caught')
+
+    class FakeR(object):
+        UNKNOWN_DECIDED_ELSEWHERE = dict(getattr(S, 'UNKNOWN_DECIDED_ELSEWHERE', {}) or {})
+        summary = staticmethod(lambda d, f, u, release=False: ('TREE CLEAN', 1 if f else 0))
+    check(bool(release_problems(FakeR, wf)), 'M5 a release sweep passing an undeclared UNKNOWN is caught')
+
+    class FakeT(object):
+        UNKNOWN_DECIDED_ELSEWHERE = dict(getattr(S, 'UNKNOWN_DECIDED_ELSEWHERE', {}) or {},
+                                         **{'prove_kit_harness_pair.py': ('job', 'actionlint')})
+        summary = staticmethod(getattr(S, 'summary'))
+    check(bool(release_problems(FakeT, wf)), 'M6 a table entry naming a job that does not run the test is caught')
     if FAILS:
         print('FAIL: %d claim(s)' % len(FAILS))
         return 1
     print('PASS: no runner of the kit\'s checks reads a missing tool as a pass, and the 13 checks this machine '
-          'cannot run each run hosted under "Self-test required"; four mutants caught.')
+          'cannot run each run hosted under "Self-test required"; at a release an undeclared hosted UNKNOWN blocks; '
+          'six mutants caught.')
     return 0
 
 

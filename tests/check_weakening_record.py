@@ -913,8 +913,10 @@ def main(argv=None):
     ap.add_argument('--today', default=None, help='override today (YYYY-MM-DD) for expiry tests')
     args = ap.parse_args(argv)
 
-    today = (datetime.date.fromisoformat(args.today) if args.today
-             else datetime.datetime.now(datetime.timezone.utc).date())
+    # TODAY IS AN INPUT (KDEC-076): --today, else KIT_TODAY, else the UTC date.
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts'))
+    import acceptance_scope
+    today = acceptance_scope.today(args.today)
 
     classes = registered_classes()
     routes = registered_routing()

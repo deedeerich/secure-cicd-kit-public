@@ -34,6 +34,11 @@ on:
         type: string
         required: false
         default: ""
+      scanner_obligations:
+        description: The security gate's scanner_obligations output; recorded, and read by a prod promotion (KDEC-070).
+        type: string
+        required: false
+        default: ""
       advisory_causes:
         description: >-
           The security gate's cause list for a PROCEED_WITH_ADVISORY verdict, comma-separated
@@ -557,6 +562,7 @@ jobs:
       ROUTING_RESULT: ${{ inputs.routing_result }}
       CONTROLS_UNAVAILABLE: ${{ inputs.controls_unavailable }}
       ADVISORY_CAUSES: ${{ inputs.advisory_causes }}
+      SCANNER_OBLIGATIONS: ${{ inputs.scanner_obligations }}
       WEAKENING_REASON: ${{ inputs.weakening_reason }}
       WEAKENING_AUTHORITY: ${{ inputs.weakening_authority }}
       WEAKENING_EXCEPTION_REF: ${{ inputs.weakening_exception_ref }}
@@ -3147,11 +3153,14 @@ jobs:
           TARGET_POLICY_PATH = '.security/promotion-policy.json'
           EVIDENCE_KINDS = ('security-gate', 'sbom', 'attestation')
           ACCEPTED_GATE_ROUTES = ('PROCEED', 'PROCEED_WITH_ADVISORY')
+          DEFAULT_MAX_EVIDENCE_AGE_DAYS = 30
           DEFAULT_TARGET_POLICY = {
-              'uat': {'required_evidence': list(EVIDENCE_KINDS), 'max_evidence_age_days': 30,
-                      'accepted_gate_routes': list(ACCEPTED_GATE_ROUTES), 'refuse_advisory_causes': []},
-              'prod': {'required_evidence': list(EVIDENCE_KINDS), 'max_evidence_age_days': 30,
-                       'accepted_gate_routes': list(ACCEPTED_GATE_ROUTES), 'refuse_advisory_causes': []},
+              'uat': {'required_evidence': list(EVIDENCE_KINDS), 'max_evidence_age_days': DEFAULT_MAX_EVIDENCE_AGE_DAYS,
+                      'accepted_gate_routes': list(ACCEPTED_GATE_ROUTES), 'refuse_advisory_causes': [],
+                      'refuse_required_scanner_not_run': False},
+              'prod': {'required_evidence': list(EVIDENCE_KINDS), 'max_evidence_age_days': DEFAULT_MAX_EVIDENCE_AGE_DAYS,
+                       'accepted_gate_routes': list(ACCEPTED_GATE_ROUTES), 'refuse_advisory_causes': [],
+                       'refuse_required_scanner_not_run': True},
           }
           OUTCOME_ALLOWED, OUTCOME_REFUSED = 'ALLOWED', 'REFUSED'
           PAGE_CAP = 30                # pages of 100 per listing, as evidence.export
@@ -3207,6 +3216,9 @@ jobs:
                                                   'not approved',
               'PROMOTION_REFUSED_TARGET_POLICY': 'the target environment\'s policy refuses this digest\'s recorded gate '
                                                  'route or advisory cause, or the policy could not be read',
+              'PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN': 'an applicable required scanner did not run for this digest, no '
+                                                            'other qualified provider satisfied its obligation, and no valid '
+                                                            'authorised exception permits it: production refuses',
           }
           BREAK_GLASS_OVERRIDES = ('PROMOTION_REFUSED_NOT_VERIFIED', 'PROMOTION_REFUSED_WRONG_PREDECESSOR',
                                    'PROMOTION_REFUSED_STALE', 'PROMOTION_REFUSED_SUPERSEDED',
@@ -3614,6 +3626,63 @@ jobs:
               bad = sorted(causes & set(pol.get('refuse_advisory_causes') or []))
               if bad:
                   refuse('PROMOTION_REFUSED_TARGET_POLICY', 'the build carried %s, which %s refuses' % (', '.join(bad), tier))
+              if tier == 'prod' or pol.get('refuse_required_scanner_not_run') is True:
+                  for why in scanners_not_run(rec, ctx, pol, revoked, today):
+                      refuse('PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN', why)
+
+
+          def parse_obligations(text):
+              """The security gate's obligation view 'STATE;unsatisfied tokens;accepted tokens' -> dict, '' -> None."""
+              if not (text or '').strip():
+                  return None
+              p = (text.split(';') + ['', ''])[:3]
+              return {'state': p[0].strip() or None, 'unsatisfied': p[1].split(), 'accepted': p[2].split()}
+
+
+          def scanner_exception(name, ctx, pol, revoked, today):
+              """-> None if a valid authorised exception in the target policy permits obligation `name`, else why not."""
+              why = 'no exception in %s names it' % TARGET_POLICY_PATH
+              for e in pol.get('required_scanner_exceptions') or []:
+                  e = e if isinstance(e, dict) else {}
+                  ob, dg = str(e.get('obligation') or ''), e.get('digest')
+                  if not (ob == name or (ob == '*' and dg)) or (dg and dg != ctx['digest']):
+                      continue
+                  ref, req, appr, exp = (str(e.get(k) or '').strip() for k in
+                                         ('exception_ref', 'requested_by', 'approved_by', 'expires'))
+                  d = parse_day(exp)
+                  if not (ref and req and appr) or d is None:
+                      why = 'exception %s lacks a reference, requester, approver or expiry' % (ref or '?')
+                  elif appr == req or appr.endswith('[bot]'):
+                      why = 'exception %s is not approved by someone other than the requester and not a bot' % ref
+                  elif d < today:
+                      why = 'exception %s expired %s' % (ref, exp)
+                  elif ref in revoked:
+                      why = 'exception %s was revoked' % ref
+                  else:
+                      return None
+              return why
+
+
+          def scanners_not_run(rec, ctx, pol, revoked, today):
+              """-> [why] for each required obligation left unsatisfied that nothing valid permits (owner 2026-11-25)."""
+              prov = rec.get('provenance') or {}
+              obl = prov.get('scanner_obligations')
+              if isinstance(obl, dict):
+                  names = list(obl.get('unsatisfied') or [])
+                  for a in obl.get('accepted') or []:
+                      until = parse_day(a.rsplit('until-', 1)[-1].rstrip(')'))
+                      if until is None or until < today:
+                          names.append(a)
+              else:
+                  names = ['SCANNER_DID_NOT_RUN'] if 'SCANNER_DID_NOT_RUN' in (prov.get('advisory_causes') or []) else []
+              out = []
+              for t in names:
+                  why = scanner_exception(t.split('(', 1)[0], ctx, pol, revoked, today)
+                  if why:
+                      out.append('%s: %s%s' % (t, why, '' if isinstance(obl, dict) else
+                                               ' (the record carries no obligation evidence, so no other provider is shown '
+                                               'to have satisfied it)'))
+              return out
 
 
           def revoked_reasons(rec, entries, rescan, kev):
@@ -4188,7 +4257,8 @@ jobs:
                                     'build-evidence-%s' % (meta.get('run_id') or env('github_run_id'))) if x],
                                 'gate_routing_result': env('routing_result') or None,
                                 'controls_unavailable': [c for c in env('controls_unavailable').split(',') if c.strip()],
-                                'advisory_causes': [c for c in env('advisory_causes').split(',') if c.strip()]}
+                                'advisory_causes': [c for c in env('advisory_causes').split(',') if c.strip()],
+                                'scanner_obligations': parse_obligations(env('scanner_obligations'))}
               provenance['attestation_outcome'] = env('attestation_outcome') or None
               if promoted and (carried.get('provenance') or {}).get('evidence_binding'):
                   provenance['evidence_binding'] = carried['provenance']['evidence_binding']
@@ -7315,6 +7385,7 @@ jobs:
           posture routing_result          NOT_A_CONTROL_SURFACE - -
           posture controls_unavailable    NOT_A_CONTROL_SURFACE - -
           posture advisory_causes         NOT_A_CONTROL_SURFACE - -
+          posture scanner_obligations     NOT_A_CONTROL_SURFACE - -
           posture environment_tier        NOT_A_CONTROL_SURFACE - -
           # Can only TIGHTEN the environment-protection demand (the stronger of it and the kit default).
           posture deploy_approval         NOT_A_CONTROL_SURFACE - -

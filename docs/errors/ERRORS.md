@@ -64,7 +64,7 @@ In a run, the same sentence is the title of the annotation at the top of the run
 - [prerequisite_readiness](#prerequisite_readiness) (4)
 - [previous_state](#previous_state) (1)
 - [promotion_check](#promotion_check) (4)
-- [promotion_gate](#promotion_gate) (29)
+- [promotion_gate](#promotion_gate) (30)
 - [promotion_revocation](#promotion_revocation) (6)
 - [publication_state](#publication_state) (2)
 - [readiness_source](#readiness_source) (4)
@@ -2963,6 +2963,14 @@ The re-check at promotion could not finish (SBOM scan, KEV list, history or revo
 - **Fix:** Re-run the promotion; if it persists, check the source run's artifacts still exist.
 - **More:** [docs/adoption/USAGE.md](../adoption/USAGE.md)
 
+### PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN (promotion_gate)
+
+A security scanner this application must be scanned with did not run for this build (or nothing covered what it checks), so it cannot go to production. **[PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN]**
+
+- **Why it matters:** Production only takes builds whose required checks ran. A check another approved scanner fully covered is fine; a check nobody ran is not a clean one.
+- **Fix:** Rebuild with the scanner restored (token, connection or licence) and redeploy through test and uat, or have a second person approve a time-bound exception for that obligation in .security/promotion-policy.json (required_scanner_exceptions) on the default branch.
+- **More:** [docs/adoption/USAGE.md](../adoption/USAGE.md)
+
 ### PROMOTION_REFUSED_REVOKED (promotion_gate)
 
 This build was revoked (listed in the revocation register, or a new critical or known-exploited issue was found). **[PROMOTION_REFUSED_REVOKED]**
@@ -4739,6 +4747,7 @@ These taxonomy namespaces hold vocabulary a developer never sees as a run outcom
 
 | namespace | why it is not here |
 |---|---|
+| `acceptance_verdict` | how the kit's own checks decide an expired dated acceptance, never a consumer pipeline |
 | `actionlint_baseline_outcome` | why the kit's own actionlint baseline check refused, a kit maintainer's self-test outcome only |
 | `adoption_clock` | kit init writes the crawl dates into the checklist; never a run outcome |
 | `app_team_check` | a recorded note beside environment_protection; only its refusal, ENVIRONMENT_APPROVERS_ALL_APP_TEAM, is shown to developers |
@@ -4802,6 +4811,7 @@ These taxonomy namespaces hold vocabulary a developer never sees as a run outcom
 | `provenance_identity` | a rule about binding identity at capture, with no values of its own |
 | `reconciliation_finding_state` | a finding state recorded beside a held ticket, never a refusal |
 | `release_ownership` | per-object attribution read during a reversal, internal to the rollback contract |
+| `release_unknown_gate` | printed only by the kit's own self-test sweep at a release, never a consumer pipeline |
 | `reversal_conflict` | why one reversal entry could not be actioned, internal to the rollback contract |
 | `reversal_disposition` | what recovery may do to one object, internal to the rollback contract |
 | `rollback_resource_class` | how a rollback treats one Azure resource type, a registry field |

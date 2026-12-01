@@ -1,6 +1,6 @@
 # Export manifest
 
-Produced by `scripts/export_for_adoption.py` on **2026-11-25**.
+Produced by `scripts/export_for_adoption.py` on **2026-12-01**.
 
 ## This is a fresh tree, not a clone
 

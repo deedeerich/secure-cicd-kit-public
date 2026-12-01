@@ -56,6 +56,13 @@ that copy.
    but never an approval: work merges into `dev` when its checks are green, and a person approves once, on the pull
    request from `dev` into `main`. The ruleset is `docs/adoption/BRANCH_PROTECTION_SETTINGS.md` section 3a. The uat
    and prod environments keep their own deployment approval.
+7. **Record which scanners your organisation runs** (KDEC-069). What each repository must be scanned for comes from
+   discovery and `scanner-obligations.json`, never from which tokens exist. For every external scanner you connect
+   (Sonar, ZAP, a WordPress scanner) add an `ADOPTED` line; when a licence lapses or a tool is replaced, add a
+   one-line `RETIRED` record instead of just deleting the token. A required scanner that did not run blocks
+   **production** unless another qualified provider covered the same obligation or a second person approved a
+   time-bound exception (owner ruling 2026-11-25). How to adopt, retire, add a provider, accept a gap and
+   troubleshoot: `docs/operations/SCANNER_OBLIGATIONS.md`.
 
 ## 4. Each application repository: `kit init`
 
@@ -70,7 +77,9 @@ python3 scripts/kit_init.py --target ../my-app --kit-repo <your-org>/<kit-repo> 
 ```
 
 Or the button: copy `templates/kit-init.yml` into the repository, pin it, and run **Actions > Kit init**. The guide:
-`docs/adoption/GETTING_STARTED_1_HOUR.md`.
+`docs/adoption/GETTING_STARTED_1_HOUR.md`. Run `kit init` from a kit checkout at a **published** commit, one that
+`git branch -r --contains <sha>` shows on the kit repository your repositories call. A local commit cannot be
+resolved by GitHub, so every caller pinned to it fails. Add `--base dev` when the team merges into `dev` first.
 
 **A repository someone wired by hand before** (copied templates, overlay pipelines): read
 `docs/adoption/MIGRATE_FROM_HAND_WIRED.md` first. kit init never overwrites a file it did not write; it lists it.
@@ -82,6 +91,10 @@ Or the button: copy `templates/kit-init.yml` into the repository, pin it, and ru
 | `docs/adoption/GETTING_STARTED_1_HOUR.md` | the first hour in any repository, and the FAQ |
 | `docs/adoption/SETTINGS_PRECEDENCE.md` | where each variable and secret goes, what wins, and what the kit refuses |
 | `docs/adoption/MIGRATE_FROM_HAND_WIRED.md` | before kit init on a repository wired by hand |
+
+Maintainers of the kit itself: `docs/maintainers/MAINTAINER_HANDOFF.md` (current state, release, what is held),
+`docs/maintainers/EXTENDING_THE_KIT.md` and `docs/maintainers/RETIRING_FROM_THE_KIT.md` (adding and taking away), and
+`docs/operations/TROUBLESHOOTING.md` (every refusal and exit code: cause, how to confirm, fix).
 
 Also: `docs/adoption/ROLLOUT_PLAN.md` (waves, crawl lasts 4 weeks optimally, 2 months preferred, 6 months at most),
 `docs/errors/ERRORS.md` (every refusal in plain words), `docs/adoption/BRANCH_PROTECTION_SETTINGS.md` (the rulesets

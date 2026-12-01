@@ -60,6 +60,11 @@ NOT_VOCABULARY = {
     # Configuration names, not vocabulary: the harness checkout the pair proof reads, and the optional
     # org-read secret of the governance gate (docs/adoption/SETTINGS_PRECEDENCE.md).
     "EVIDENCE_HARNESS_ROOT", "GOVERNANCE_READ_ORG_TOKEN",
+    # KDEC-076 (owner, 2026-12-01): environment-variable names scripts/acceptance_scope.py and its callers
+    # read -- the injected "today", the run's kind and its change list -- and the name of the dated
+    # acceptance table in validate-scanners.yml. Settings and a container, never states; the states are
+    # acceptance_verdict.
+    "KIT_TODAY", "ACCEPTANCE_MODE", "ACCEPTANCE_CHANGED", "ACCEPTED_UNPROVEN",
     # A constant name (scripts/protected_paths.py), read by the floor proof's fixtures.
     "PLACEHOLDER_OWNER",
     "GITHUB_OUTPUT", "GITHUB_ENV", "GITHUB_STEP_SUMMARY", "GITHUB_PATH", "GITHUB_TOKEN",
@@ -109,6 +114,7 @@ NOT_VOCABULARY = {
     "OUT_SATISFIED", "OUT_NOT_SATISFIED", "OUT_NOT_REQUIRED", "CAUSE_UNAVAILABLE", "CAUSE_GAP", "CAUSE_PARTIAL",
     "CAUSE_ACCEPTED", "CAUSE_CONTROL_RETIRED", "CAUSE_REMOVED", "ROUTE_PROCEED", "ROUTE_PROCEED_NAMED",
     "ROUTE_ADVISORY", "ROUTE_REFUSED", "ROUTE_DECISION", "PENDING_ROUTE", "OUTCOME_ALLOWED", "OUTCOME_REFUSED",
+    "DEFAULT_MAX_EVIDENCE_AGE_DAYS", "SCANNER_OBLIGATIONS",  # KDEC-070 2026-11-25: a constant and an env name
     "G_OBL_STATE", "G_OBL_UNAVAILABLE", "G_OBL_GAPS", "G_OBL_ACCEPTED", "G_OBL_RETIRED", "OBL_STATE",
     "CLEARANCE_BLOCKING_RESCAN", "PHASE_GATE", "TARGET_POLICY_PATH", "DEFAULT_TARGET_POLICY",
     # The negative-test manifest (owner 2026-11-19): the dismissal record it is built from is cited by its
@@ -669,6 +675,8 @@ NOT_VOCABULARY = {
     # KDEC-063 (2026-11-16): the AI-artifact inventory's record-shape constant (a key list a proof reads, never a
     # state) and three environment variable NAMES its fixture MCP config declares (recorded by name, never value).
     "OBSERVATION_FIELDS", "DOCS_TOKEN", "LOG_LEVEL_REF", "SERVICE_KEY",
+    # an environment variable and a constant name of the tree-clean sweep (KDEC-074, 2026-11-30), not states
+    "KIT_SWEEP_RELEASE", "UNKNOWN_DECIDED_ELSEWHERE",
 }
 
 TOKEN = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")

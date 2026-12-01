@@ -42,6 +42,9 @@ outputs:
   obligation_accepted:
     description: Gaps under a valid, time-bound acceptance by the risk owner, named (never clean).
     value: ${{ steps.o.outputs.obligation_accepted }}
+  obligation_unsatisfied:
+    description: Required obligations left unsatisfied (UNAVAILABLE, PARTIAL, COVERAGE_GAP), as obligation(STATE); a prod promotion reads them.
+    value: ${{ steps.o.outputs.obligation_unsatisfied }}
   obligation_retired_providers:
     description: Providers retired by a one-line lifecycle record (blocking nothing themselves).
     value: ${{ steps.o.outputs.obligation_retired_providers }}

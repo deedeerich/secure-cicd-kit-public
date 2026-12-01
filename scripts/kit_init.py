@@ -1141,7 +1141,12 @@ def build(opts):
              opts.platform_team or gov.get('platform_team') or '@YOUR_ORG/platform')
     files, generated = {}, {}
 
+    base = getattr(opts, 'base', None)
+    base = base.strip() if base and base.strip() and base.strip() != branch else None
+
     def add(rel, text):
+        if base and rel.startswith('.github/workflows/'):
+            text = with_base_triggers(text, base, push=rel.endswith('/security.yml'))
         files[rel] = text
         if rel.startswith('.github/workflows/'):
             generated[rel] = text
@@ -1180,6 +1185,7 @@ def build(opts):
     governed = bool(gov.get('governed'))
     settings = {'schema': 'kit-settings/1', 'kit': {'repository': kit_repo, 'sha': kit_sha, 'pin_source': pin_source},
                 'host': hostinfo, 'default_branch': {'name': branch, 'source': branch_src},
+                'pr_base': {'name': base, 'source': '--base'} if base else {'name': branch, 'source': branch_src},
                 'deploy': shape, 'deploy_requested': opts.deploy, 'dockerfile': dockerfile, 'site_dir': opts.site_dir, 'with_triage': bool(opts.with_triage),
                 'with_api': bool(opts.with_api), 'automerge': bool(opts.automerge),
                 'outside_landing_zone': bool(opts.outside_landing_zone),
@@ -1213,7 +1219,10 @@ def governance(opts, odoc, ostate, osrc, repo):
     (KIT_INIT_GOVERNED_SETTING_LOOSENED otherwise). -> dict for environments_spec, the checklist and settings."""
     import datetime
     prev_start = getattr(opts, 'adoption_started_on', None)
-    today = datetime.date.today().isoformat()
+    # TODAY IS AN INPUT (KDEC-076): KIT_TODAY (YYYY-MM-DD) when set, so a proof decides the same way on
+    # every day it runs; else the date today.
+    today = (os.environ.get('KIT_TODAY') or '').strip() or datetime.date.today().isoformat()
+    datetime.date.fromisoformat(today)
     gov = {'governed': ostate == OS.APPLIED, 'source': osrc, 'state': ostate}
     ad = OS.adoption(odoc, repo) if ostate == OS.APPLIED else dict(OS.ADOPTION_DEFAULTS, source='kit default (crawl)')
     level = ad['default_level']
@@ -1392,15 +1401,44 @@ def gh_cmd():
     return json.loads(v) if v.startswith('[') else (v.split() or ['gh'])
 
 
+def with_base_triggers(text, base, push=False):
+    """Add `base` to the `branches: [...]` list of the pull_request trigger (and of push when `push`), so the gate runs
+    on the pull request kit init opens against it. A deploy caller's push trigger is never widened: a push to it
+    deploys."""
+    out, block = [], None
+    for ln in text.split('\n'):
+        m = re.match(r'^  ([a-z_]+):\s*(#.*)?$', ln)
+        if m:
+            block = m.group(1)
+        elif re.match(r'^\S', ln):
+            block = None
+        b = re.match(r'^(    branches: \[)([^\]]*)(\].*)$', ln)
+        if b and (block == 'pull_request' or (push and block == 'push')):
+            names = [x.strip() for x in b.group(2).split(',') if x.strip()]
+            if base not in names:
+                ln = b.group(1) + ', '.join(names + [base]) + b.group(3)
+        out.append(ln)
+    return '\n'.join(out)
+
+
 def pr_branch(kit_sha):
     return 'kit-init/%s' % kit_sha[:12]
 
 
-def start_branch(root, branch):
+def start_branch(root, branch, base=None):
     """Continue the kit-init branch if the remote has it (a re-run adds a commit, never a force push);
-    otherwise start it from HEAD. Called BEFORE anything is written, so the branch's own settings apply."""
+    otherwise start it from origin/<base> when --base names one, else from HEAD. Called BEFORE anything is written,
+    so the branch's own settings apply."""
     have = _git(root, 'fetch', '--quiet', 'origin', 'refs/heads/%s:refs/remotes/origin/%s' % (branch, branch)).returncode == 0
-    r = _git(root, 'checkout', '-q', '-B', branch, 'origin/%s' % branch if have else 'HEAD')
+    start = 'origin/%s' % branch if have else 'HEAD'
+    if base and not have:
+        f = _git(root, 'fetch', '--quiet', 'origin', 'refs/heads/%s:refs/remotes/origin/%s' % (base, base))
+        if f.returncode != 0:
+            raise Refusal(PR_NOT_OPENED, 'the base branch %r (--base) is not on the origin remote, so the pull request '
+                          'has nothing to target: %s' % (base, (f.stderr or f.stdout).strip()[-200:]),
+                          'push %s first, or pass --base with a branch the remote has (git ls-remote --heads origin).' % base)
+        start = 'origin/%s' % base
+    r = _git(root, 'checkout', '-q', '-B', branch, start)
     if r.returncode != 0:
         raise Refusal(PR_NOT_OPENED, 'git could not start the branch %s: %s' % (branch, (r.stderr or r.stdout).strip()[-300:]),
                       'run kit init from a clean clone whose origin is the repository (or use --dry-run).')
@@ -1428,8 +1466,10 @@ def open_pr(ctx):
         r = subprocess.run(gh_cmd() + ['pr', 'edit', branch, '--body-file', body], cwd=root, env=env,
                            capture_output=True, text=True)
         return (OK_PR, view.stdout.strip()) if r.returncode == 0 else (PR_NOT_OPENED, 'gh pr edit: ' + r.stderr.strip()[-400:])
-    r = subprocess.run(gh_cmd() + ['pr', 'create', '--head', branch, '--title', 'Adopt the secure CI/CD kit (kit init)',
-                                   '--body-file', body], cwd=root, env=env, capture_output=True, text=True)
+    base = getattr(ctx['opts'], 'base', None)
+    r = subprocess.run(gh_cmd() + ['pr', 'create', '--head', branch] + (['--base', base] if base else []) +
+                       ['--title', 'Adopt the secure CI/CD kit (kit init)', '--body-file', body],
+                       cwd=root, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         return PR_NOT_OPENED, 'gh pr create: ' + (r.stderr or r.stdout).strip()[-400:]
     return OK_PR, r.stdout.strip()
@@ -1458,6 +1498,9 @@ def load_previous(opts):
     if not getattr(opts, 'adoption_level', None) and str(ad.get('source', '')).startswith('--adoption-level') and \
             ad.get('level') in LEVEL_RANK:
         opts.adoption_level = ad['level']
+    pb = s.get('pr_base') if isinstance(s.get('pr_base'), dict) else {}
+    if not getattr(opts, 'base', None) and pb.get('source') == '--base' and pb.get('name'):
+        opts.base = pb['name']
     if not opts.kit_repo:
         opts.kit_repo = (s.get('kit') or {}).get('repository')
     return opts
@@ -1493,6 +1536,8 @@ def parser():
                     help='also list environment, secret and variable NAMES with the token (never a value)')
     ap.add_argument('--adoption-level', choices=['crawl', 'walk', 'run'],
                     help='start stricter than the org overlay\'s level (crawl by default); never lower')
+    ap.add_argument('--base', help='the branch the pull request targets and kit-init/<sha12> starts from (default: the '
+                    'default branch), e.g. dev; it is added to the callers pull_request triggers so the gate runs on it')
     ap.add_argument('--dry-run', action='store_true', help='write the files only: no branch, no commit, no PR')
     ap.add_argument('--detect', action='store_true', help='print what is detected and change nothing')
     ap.add_argument('--json', help='write the outcome as JSON to this file')
@@ -1539,7 +1584,7 @@ def main(argv=None):
                               'clean tree so it commits only its own files.',
                               'commit or stash your changes (or run with --dry-run to write the files only).')
             a = load_previous(a)
-            start_branch(os.path.abspath(a.target), pr_branch(resolve_pin(a)[1]))
+            start_branch(os.path.abspath(a.target), pr_branch(resolve_pin(a)[1]), getattr(a, 'base', None))
         a = load_previous(a)
         root_abs = os.path.abspath(a.target)
         if not a.codeowners and not any(_read(root_abs, p) is not None for p in CODEOWNERS_PLACES) and \

@@ -1096,15 +1096,42 @@ jobs:
     # docs/roadmap/FUTURE_WORK.md. Do not let this comment imply the mapping exists.
     timeout-minutes: 10
     steps:
+      # The acceptance decision needs the kit's scripts/acceptance_scope.py and, on a dispatch from a
+      # branch, the files that branch changes against the default branch (owner ruling 2026-12-01).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: probe-*
           path: probes
           merge-multiple: true
+      - name: Which run is this (a release, or a change and the files it touches)
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -uo pipefail
+          # The default branch's own runs (its pushes, the schedule, a dispatch on it) are a RELEASE:
+          # every expired acceptance in scope blocks. A dispatch on another branch is a CHANGE, decided
+          # by the files it changes against the default branch. An unreadable list is no list (fail closed).
+          mode="$(python3 scripts/acceptance_scope.py --mode --event "$EVENT" --ref "$REF" --default-branch "$DEFAULT_BRANCH")"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [ "$mode" = "change" ] && git diff --name-only "origin/$DEFAULT_BRANCH...HEAD" > "$RUNNER_TEMP/changed.txt"; then
+            echo "changed=$RUNNER_TEMP/changed.txt" >> "$GITHUB_OUTPUT"
+          fi
+          echo "run: $mode"; cat "$RUNNER_TEMP/changed.txt" 2>/dev/null || true
       - name: Render matrix and name what is MISSING
+        env:
+          ACCEPTANCE_MODE: ${{ steps.scope.outputs.mode }}
+          ACCEPTANCE_CHANGED: ${{ steps.scope.outputs.changed }}
+          PYTHONPATH: ${{ github.workspace }}/scripts
         run: |
           python - <<'PY'
           import datetime, json, os, sys
+          import acceptance_scope as A
           # THE ROSTER IS THE DENOMINATOR (ledger L76). This used to render whatever result files
           # arrived and swallow any it could not parse, so a probe that died before writing one
           # simply vanished from the table, and the job could not fail at all. Every probe in the
@@ -1123,13 +1150,27 @@ jobs:
           # and zero results -- while a code-free JAR carrying log4j-core 2.14.1's Maven
           # coordinates yields CVE-2021-44228 among 9 results (10 on 12.1.0). The seed, not the
           # database, is what is missing now.
+          # RENEWED by the owner 2026-12-01 ("renew 30 days, fix soon"; was 2026-11-30; KDEC-076). Its
+          # SCOPE is what it applies to (owner ruling 2026-12-01): expired, it blocks a release and a
+          # change that touches the scope, and only WARNS on any other change (scripts/acceptance_scope.py).
+          # No run ever moves the date: renewal is a person's decision, recorded in KDEC-076.
           ACCEPTED_UNPROVEN = {
-              "depcheck": {"expires": "2026-11-30", "owner": "kit-maintainer",
+              "depcheck": {"expires": "2026-12-31", "owner": "kit-maintainer",
+                           "renewed": "owner 2026-12-01: renew 30 days, fix soon (KDEC-076)",
                            "reason": "Dependency-Check's CLI does not read a standalone pom.xml, so "
                                      "fixture/java seeds nothing it can detect (lane L-NV); owner "
-                                     "decision: seed a JAR carrying Maven coordinates"},
+                                     "decision: seed a JAR carrying Maven coordinates",
+                           "scope": [".github/workflows/validate-scanners.yml",
+                                     ".github/workflows/reusable-nvd-cve.yml",
+                                     ".github/workflows/nvd-cve.yml", "templates/nvd-cve.yml",
+                                     ".github/tool-pins.json", "tests/make_fixture.py",
+                                     "fixture/java/**", "**/pom.xml", "**/*.jar", "**/*.gradle",
+                                     "**/*.gradle.kts", "**/gradle.lockfile"]},
           }
-          today = datetime.date.today()
+          # TODAY IS AN INPUT (KIT_TODAY; the UTC date when unset), so its proof never reads the clock.
+          today = A.today()
+          mode = os.environ.get("ACCEPTANCE_MODE") or A.RELEASE
+          changed = A.read_changed(os.environ.get("ACCEPTANCE_CHANGED"))
           rows, unknown = {}, []
           for pid in EXPECTED:
               p = os.path.join("probes", pid + ".json")
@@ -1144,7 +1185,7 @@ jobs:
           out = ["## Scanner capability matrix", "",
                  "| scanner | executed | detected seeded signal | artifact | note |",
                  "|---|---|---|---|---|"]
-          broken, accepted = [], []
+          broken, accepted, warned = [], [], []
           for pid in EXPECTED:
               r = rows.get(pid)
               if r is None:
@@ -1153,10 +1194,14 @@ jobs:
               out.append(f"| `{pid}` | {ok(r.get('exec'))} | {ok(r.get('detect'))} | {ok(r.get('artifact'))} | {r.get('note', '')} |")
               if r.get("exec") != "ok" or r.get("detect") != "ok":
                   a = ACCEPTED_UNPROVEN.get(pid)
-                  if a and datetime.date.fromisoformat(a["expires"]) >= today:
+                  v, why = (A.verdict(a["expires"], today, mode, a.get("scope"), changed) if a
+                            else (A.EXPIRED_BLOCK, "no acceptance"))
+                  if v == A.ACCEPTED:
                       accepted.append(f"{pid} (until {a['expires']}, {a['owner']}): {a['reason']}")
+                  elif v == A.EXPIRED_WARN:
+                      warned.append(f"{pid} (acceptance EXPIRED {a['expires']}, {a['owner']}): {why}")
                   else:
-                      broken.append(pid + (f" (acceptance EXPIRED {a['expires']})" if a else ""))
+                      broken.append(pid + (f" (acceptance EXPIRED {a['expires']}: {why})" if a else ""))
           out += ["", "### What is MISSING", ""]
           missing = [
               "CodeQL / GHAS — not in the kit; assumed unavailable, should be an optional job",
@@ -1171,6 +1216,10 @@ jobs:
           if accepted:
               out += ["", "### Not proven, accepted until a date (not a pass)", ""]
               out += [f"- {a}" for a in accepted]
+          if warned:
+              out += ["", "### Not proven, acceptance EXPIRED, outside this change's scope (a warning here; "
+                      "it blocks an in-scope change and every release until a person renews it)", ""]
+              out += [f"- {w}" for w in warned]
           if broken or unknown:
               out += ["", f"### ⚠️ Probes not proven this run: {', '.join(broken + [u.split(':')[0] for u in unknown])}",
                       "Treat those capabilities as UNKNOWN, not working."]
@@ -1178,6 +1227,8 @@ jobs:
           txt = "\n".join(out)
           print(txt)
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding="utf-8") as fh: fh.write(txt + "\n")
+          for w in warned:
+              print(f"::warning title=Expired acceptance (outside this change's scope)::{w}")
           if broken or unknown:
               print(f"::error title=Scanner capability not proven::{len(broken) + len(unknown)} probe(s) "
                     "did not execute and detect their seeded signal. A matrix that cannot fail proves nothing.")

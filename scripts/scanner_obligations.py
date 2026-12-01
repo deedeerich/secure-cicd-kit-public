@@ -503,10 +503,13 @@ RANK = {SATISFIED: 0, NOT_REQUIRED: 0, CONTROL_RETIRED: 0, REMOVED_BY_EXCEPTION:
 
 def gate_view(results, problems):
     """What the security gate reads: space-separated name(STATE) tokens, the gate's own convention."""
-    worst, unavailable, gaps, accepted, retired = SATISFIED, [], [], [], []
+    worst, unavailable, gaps, accepted, retired, unsat = SATISFIED, [], [], [], [], []
     for r in results:
         if RANK.get(r['state'], 4) > RANK.get(worst, 0):
             worst = r['state']
+        # Read by a production promotion (KDEC-070, owner 2026-11-25): what the build left unsatisfied.
+        if r['required'] and r['phase'] == PHASE_GATE and r['state'] in (UNAVAILABLE, PARTIAL, COVERAGE_GAP):
+            unsat.append('%s(%s)' % (r['obligation'], r['state']))
         for p in r['providers']:
             if p['kind'] == 'external' and p['status'] == UNAVAILABLE and r['required'] and r['phase'] == PHASE_GATE:
                 tok = '%s(UNAVAILABLE)' % p['provider']
@@ -523,7 +526,7 @@ def gate_view(results, problems):
     if problems and worst in (SATISFIED, GAP_ACCEPTED):
         worst = 'DECLARATION_REFUSED'
     return {'obligation_state': worst, 'unavailable': ' '.join(unavailable), 'gaps': ' '.join(gaps),
-            'accepted': ' '.join(accepted), 'retired_providers': ' '.join(retired),
+            'accepted': ' '.join(accepted), 'retired_providers': ' '.join(retired), 'unsatisfied': ' '.join(unsat),
             'declaration_problems': len(problems)}
 
 
@@ -627,7 +630,7 @@ def cmd_evaluate(a):
     g = res['gate']
     if a.github_output:
         with io.open(a.github_output, 'a', encoding='utf-8') as fh:
-            for k in ('obligation_state', 'unavailable', 'gaps', 'accepted', 'retired_providers'):
+            for k in ('obligation_state', 'unavailable', 'gaps', 'accepted', 'retired_providers', 'unsatisfied'):
                 key = k if k == 'obligation_state' else 'obligation_' + k
                 fh.write('%s=%s\n' % (key, re.sub(r'[\r\n]', ' ', str(g[k]))))
     print('Scanner obligations (policy %s, stage %s): %s' % (res['policy_version'], res['stage'], g['obligation_state']))

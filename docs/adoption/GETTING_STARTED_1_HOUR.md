@@ -27,7 +27,7 @@ workflow**. Pick the deploy shape (or leave `auto`), and name your AppSec and pl
   workflow's own token can never push a change to `.github/workflows/`, which is why the token is needed for
   the automatic pull request.)
 
-**Option B: the command line.** From a clone of the kit at the commit you want to pin:
+**Option B: the command line.** From a clone of the kit, checked out at the commit you want to pin:
 
 ```bash
 python3 -m pip install PyYAML
@@ -36,6 +36,15 @@ python3 scripts/kit_init.py --target ../my-app --kit-repo YOUR_ORG/secure-cicd-k
 # add --dry-run to write the files without a branch or pull request
 # on a <tenant>.ghe.com host, gh needs GH_HOST=<tenant>.ghe.com (kit init sets it for its own calls)
 ```
+
+**Pin only a published commit.** The commit you pin must already be on the kit repository that your
+repositories call: a branch of that repository on GitHub must contain it. Check it from your kit clone:
+`git fetch origin` then `git branch -r --contains <sha>`. If that prints nothing, the commit is local or still
+under review (for example a documentation branch that has not been pushed). GitHub then cannot resolve the pinned
+`uses:` reference, so every generated workflow fails before it runs. Pin the newest published commit instead, and
+read the documentation of that same commit (`git show <sha>:<path>`), not the documentation of a newer, local
+one. (Adoption trial 2026-11-25: the documentation handed over described code at a commit that no consumer could
+pin.)
 
 **The host is detected** (owner, 2026-11-07): `github.com` (a personal repository, default branch `main`) and
 `<tenant>.ghe.com` (work) both work. kit init reads the host from `--host`, from the repository's own workflow
@@ -66,6 +75,27 @@ or deploy type in this repository, so it wrote nothing. [KIT_INIT_STACK_UNKNOWN]
 | `.kit/environments.json`, `.kit/settings.json`, `.kit/ADOPTION_CHECKLIST.md` | the environments to create (a spec, not applied), your answers, and the checklist |
 
 Re-running kit init is safe: it updates its own files and **keeps any file you edited** (it lists them).
+
+**Which branch the pull request targets.** kit init pushes the branch `kit-init/<first 12 characters of the kit
+SHA>` and opens the pull request against the repository's default branch (the `origin` remote's HEAD). If your
+team merges into a long-lived branch first (a `dev` branch, START_HERE_KIT.md section 3 item 6), pass
+`--base dev`. kit init then does four things:
+- it starts `kit-init/<sha12>` from `origin/dev`;
+- it opens the pull request with `gh pr create --base dev`;
+- it adds `dev` to the `pull_request` trigger of every caller it writes, so the gate runs on that pull request;
+- it records the base in `.kit/settings.json`, so a re-run keeps it.
+
+`--base` changes nothing about deployment. The deploy environments still deploy from the default branch only. A
+deploy caller's `push` trigger is never widened, because a push to it deploys. A `--base` the remote does not have
+is refused by name (`KIT_INIT_PR_NOT_OPENED`) and nothing is written. With `--dry-run`, kit init writes the same
+files, and you open the pull request yourself:
+`gh pr create --base dev --body-file .kit/ADOPTION_CHECKLIST.md --title "Adopt the secure CI/CD kit (kit init)"`.
+
+**Long-lived branches in the triggers.** Without `--base`, the generated `security.yml` runs on pushes to `main`
+and on pull requests into `main` only. With `--base dev`, `dev` is already in both of its lists. Add every other
+long-lived branch to **both** `branches:` lists yourself, for example `branches: [main, dev]`. Without that, a pull
+request into that branch runs no gate, and a secret pushed to it is scanned only when it is merged into `main`
+(`LEAK_GATES.md`). You may edit the file: kit init then keeps your version and lists it.
 
 ## Minutes 10-25: the checklist (some of it needs an admin)
 

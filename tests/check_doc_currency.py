@@ -454,7 +454,10 @@ def main():
     print('=== claims list: %s ===' % (', '.join(c for c, _ in rules) or 'no predicate holds'))
 
     import datetime
-    today = datetime.date.today()
+    # TODAY IS AN INPUT (KDEC-076): --today, else KIT_TODAY, else the UTC date.
+    sys.path.insert(0, os.path.join(ROOT, 'scripts'))
+    import acceptance_scope
+    today = acceptance_scope.today()
     for i, arg in enumerate(sys.argv[1:]):
         if arg == '--today' and i + 2 < len(sys.argv):
             today = datetime.date.fromisoformat(sys.argv[i + 2])

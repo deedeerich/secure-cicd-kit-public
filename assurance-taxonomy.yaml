@@ -660,6 +660,55 @@ namespaces:
           its checks UNKNOWN; a mismatched one lets them run and pass on the wrong release, which is
           the silent pass this value exists to stop. Moves to OK only by placing the pinned release.
 
+  # Registered 2026-11-30 (KDEC-074 M2, owner-approved 2026-11-30): a hosted UNKNOWN never releases.
+  release_unknown_gate:
+    description: >-
+      What the tree-clean sweep (tests/prove_tests_leave_tree_clean.py) answers at a release (a push to
+      the default branch, or a pull request into it) when a test exited 2 (UNKNOWN). Its siblings are
+      the sweep's ordinary pass and fail; only the release block is a state with consequences.
+    consumers: [tests/prove_tests_leave_tree_clean.py, .github/workflows/self-test.yml,
+                tests/prove_unknown_never_passes.py]
+    rule: >-
+      AN UNKNOWN IS NEVER A RELEASE. A test nobody could run at a release proves nothing about that
+      release, so the required check may not be green over it unless the sweep's closed table names
+      the required job (or the person) that decides it.
+    values:
+      RELEASE_BLOCKED_UNKNOWN:
+        definition: >-
+          At a release, one or more tests exited 2 and the sweep's table places none of them in another
+          job "Self-test required" needs, or with a person; each is named.
+        rule: >-
+          The sweep exits 2 and the tree-clean job, and so "Self-test required", is red. Moves away only
+          by making the test run (its tool or credential present) or by a reviewed table entry that
+          tests/prove_unknown_never_passes.py U5 holds true. Never by a skip.
+
+  # Registered 2026-12-01 (KDEC-076, owner rulings 2026-12-01): an expired acceptance blocks only what it applies to.
+  acceptance_verdict:
+    description: >-
+      What scripts/acceptance_scope.py answers for a dated acceptance that has EXPIRED (the depcheck
+      acceptance in validate-scanners.yml, a deferral in tests/reconcile_validation.py). An unexpired
+      acceptance is reported as accepted, not a pass, as before.
+    consumers: [scripts/acceptance_scope.py, .github/workflows/validate-scanners.yml,
+                tests/reconcile_validation.py, tests/prove_acceptance_scope.py]
+    rule: >-
+      A RELEASE APPLIES EVERYTHING; A CHANGE ONLY ITS SCOPE. Expired, an acceptance blocks a release and
+      a change that touches its scope, and warns by name on any other change. No declared scope, an
+      unreadable change list or an unknown kind of run blocks. Nothing here renews a date.
+    values:
+      EXPIRED_BLOCK:
+        definition: >-
+          Expired, and the run is a release, or the change touches the acceptance's scope (or its scope
+          or the change list cannot be read).
+        rule: >-
+          The run fails. Moves away only when the gap is closed (the acceptance deleted) or a person
+          renews the date with a recorded decision. Never by a run.
+      EXPIRED_WARN:
+        definition: >-
+          Expired, and the change touches none of the acceptance's scope.
+        rule: >-
+          A visible warning naming the acceptance; the run does not fail on it. Not a renewal: the same
+          acceptance still blocks the first in-scope change and every release.
+
   # Registered 2026-11-17 (KDEC-065, revised after hosted run 44156650539): which equality proved
   # REGISTRY_IDENTITY_PROVEN. Recorded beside it; never chosen by guessing the image store.
   identity_rule:
@@ -5902,6 +5951,16 @@ namespaces:
           kit default) refuses the recorded security-gate route or an advisory cause the build carried, or the
           policy file exists and could not be read.
         rule: A policy nobody could read is not the default. Not overridden by break-glass.
+      PROMOTION_REFUSED_REQUIRED_SCANNER_NOT_RUN:
+        definition: >-
+          Into prod (or a tier whose promotion policy sets refuse_required_scanner_not_run), the source record
+          shows an applicable required scanner obligation the build left unsatisfied (a provider did not run,
+          or nothing covered it; or, with no obligation evidence recorded, the gate's SCANNER_DID_NOT_RUN), or
+          a gap acceptance that has since expired, and no valid required_scanner_exceptions entry permits it.
+        rule: >-
+          Owner ruling 2026-11-25 (KDEC-070). Another qualified provider that satisfied the same obligation
+          is not a refusal. An exception must name the obligation (or '*' pinned to one digest), a requester,
+          a different human approver, an unexpired expiry, and not be revoked. Not overridden by break-glass.
       PROMOTION_REFUSED_SOURCE_TARGET_MISMATCH:
         definition: >-
           The request named promote_from_target_resource_id and the source run published no record of the

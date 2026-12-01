@@ -29,8 +29,19 @@ HOW
     its verdict is the tree's, and each test's own job (under "Self-test required") enforces the test.
     tests/prove_unknown_never_passes.py U4.
 
+    AT A RELEASE, A HOSTED UNKNOWN BLOCKS (KDEC-074 M2, owner-approved 2026-11-30). Reporting an UNKNOWN
+    and exiting 0 let "Self-test required" go green over a test nobody ran: the hosted baseline the step
+    comment named (three) had silently grown to four (public run 45688674612: prove_kit_harness_pair.py,
+    no harness checkout). With KIT_SWEEP_RELEASE=true -- self-test sets it on a push to the default branch
+    and on a pull request into it -- a test that exited 2 fails the sweep with exit 2
+    (RELEASE_BLOCKED_UNKNOWN, each named), unless UNKNOWN_DECIDED_ELSEWHERE below says where its verdict is
+    decided: a job "Self-test required" needs that runs it with its tool, or a person (a test CI never
+    runs). The table is closed and held true by tests/prove_unknown_never_passes.py U5. A pull request
+    into any other branch (the dev trunk) still reports UNKNOWN without failing.
+
 EXIT  0 every test left the tree as it found it and none failed   1 one or more did not, or one
-      failed (exit 1) or timed out   2 could not be checked
+      failed (exit 1) or timed out   2 could not be checked, or (at a release) a test is UNKNOWN that
+      no table entry says is decided elsewhere
 """
 import os
 import shutil
@@ -46,6 +57,17 @@ SKIP = {'verify_expected_signals.py': 'needs --fixture and --sarif-dir (a runtim
         'make_fixture.py': 'a generator invoked by other tests',
         SELF: 'this file'}
 TIMEOUT = 600
+RELEASE_ENV = 'KIT_SWEEP_RELEASE'
+RELEASE_BLOCKED = 'RELEASE_BLOCKED_UNKNOWN'
+
+# test -> (kind, where its verdict is decided). The ONLY UNKNOWNs a release may carry. Closed: a new entry is
+# a reviewed change, held by tests/prove_unknown_never_passes.py U5 (a `job` must be needed by "Self-test
+# required" and run the test at the top level; a `person` test must never run in self-test.yml).
+UNKNOWN_DECIDED_ELSEWHERE = {
+    'check_actionlint.py': ('job', 'actionlint'),
+    'check_yamllint.py': ('job', 'yaml-lint'),
+    'live_ticketing_run.py': ('person', 'run by a person against a personal tracker, never in CI'),
+}
 
 
 def verdict_of(rc):
@@ -57,10 +79,15 @@ def verdict_of(rc):
     return 'FAIL'
 
 
-def summary(dirty, failed, unknown):
-    """-> (the summary line, the sweep's exit). Never PASS-first while a test is UNKNOWN."""
+def summary(dirty, failed, unknown, release=False):
+    """-> (the summary line, the sweep's exit). Never PASS-first while a test is UNKNOWN; at a release an
+    UNKNOWN the table does not place elsewhere is exit 2."""
     if dirty or failed:
         return 'FAIL: %d test(s) changed the tree, %d failed or exited outside 0/1/2' % (len(dirty), len(failed)), 1
+    blocking = [t for t in unknown if t not in UNKNOWN_DECIDED_ELSEWHERE] if release else []
+    if blocking:
+        return ('%s: %d test(s) UNKNOWN at a release, and no job or person is recorded as deciding them '
+                '(a hosted UNKNOWN never releases): %s' % (RELEASE_BLOCKED, len(blocking), ', '.join(blocking))), 2
     if unknown:
         return ('TREE CLEAN, %d test(s) UNKNOWN (exit 2: a tool or credential this host lacks; not a pass): %s'
                 % (len(unknown), ', '.join(unknown))), 0
@@ -140,7 +167,13 @@ def main():
                                         'exited %s (neither a verdict nor UNKNOWN)' % rc))
                 for line in out.strip().splitlines()[-12:]:
                     print('        %s' % line)
-        line, code = summary(dirty, failed, unknown)
+        release = os.environ.get(RELEASE_ENV, '').strip().lower() == 'true'
+        for t in unknown:
+            kind, where = UNKNOWN_DECIDED_ELSEWHERE.get(t, (None, None))
+            print('  UNKNOWN %-40s %s' % (t, ('decided in job %s' % where) if kind == 'job' else
+                                         ('decided by a person: %s' % where) if kind == 'person' else
+                                         'decided NOWHERE else%s' % (' -- blocks this release' if release else '')))
+        line, code = summary(dirty, failed, unknown, release)
         print(line)
         return code
     finally:

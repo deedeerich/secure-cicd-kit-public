@@ -356,11 +356,14 @@ on:
           Comma list, set only when routing_result is PROCEED_WITH_ADVISORY: VERSION_GAP |
           VERSION_GAP_UNVERIFIED | COVERAGE_PARTIAL | WEAKENING_ATTRIBUTED | WEAKENING_NOT_APPROVED |
           FINDINGS_NOT_BLOCKED |
-          SECRET_EXCEPTION_ATTRIBUTED | KNOWN_EXPLOITED_EXCEPTION_ATTRIBUTED | KEV_UNAVAILABLE
-          (assurance-taxonomy.yaml advisory_cause). Pass it to the deploy reusables beside
+          SECRET_EXCEPTION_ATTRIBUTED | KNOWN_EXPLOITED_EXCEPTION_ATTRIBUTED | KEV_UNAVAILABLE |
+          SCANNER_DID_NOT_RUN (assurance-taxonomy.yaml advisory_cause). Pass it to the deploy reusables beside
           routing_result: at uat and prod they refuse a VERSION_GAP without an attributed
           exception, and record a VERSION_GAP_UNVERIFIED prominently (KDEC-014).
         value: ${{ jobs.security-gate.outputs.advisory_causes }}
+      scanner_obligations:
+        description: "STATE;unsatisfied obligations;accepted gaps (KDEC-069). Pass it to the deploy reusables: a prod promotion refuses a required scanner that did not run (KDEC-070, owner 2026-11-25)."
+        value: ${{ jobs.security-gate.outputs.scanner_obligations }}
       controls_required:
         description: "Comma list of the controls this invocation should have run."
         value: ${{ jobs.security-gate.outputs.controls_required }}
@@ -4988,6 +4991,7 @@ jobs:
       unestablished: ${{ steps.gate.outputs.unestablished }}
       routing_result: ${{ steps.posture.outputs.routing_result }}
       advisory_causes: ${{ steps.posture.outputs.advisory_causes }}
+      scanner_obligations: ${{ steps.obligations.outputs.obligation_state && format('{0};{1};{2}', steps.obligations.outputs.obligation_state, steps.obligations.outputs.obligation_unsatisfied, steps.obligations.outputs.obligation_accepted) || '' }}
       controls_required: ${{ steps.posture.outputs.controls_required }}
       controls_executed: ${{ steps.posture.outputs.controls_executed }}
       controls_unavailable: ${{ steps.posture.outputs.controls_unavailable }}
