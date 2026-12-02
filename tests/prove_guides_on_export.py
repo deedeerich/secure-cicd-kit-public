@@ -16,7 +16,8 @@ WHY THIS EXISTS (hosted mirror run 46708217629, 2026-12-01)
 
 WHAT IT PROVES
     E1  a real `scripts/export_for_adoption.py --out` export of this tree passes check_maintainer_guides
-        G1-G3 (the G4 table check included: it runs on the export as shipped)
+        G1-G3 (the G4 table check included: it runs on the export as shipped); in an exported copy (its
+        watermark at the root, where the export script refuses to run) the check runs over this tree
     E2  `check_maintainer_guides.py --self-test` covers the export rule (N2: a withheld path labelled
         passes, the same path unlabelled fails, a missing path the export ships fails even labelled)
     E3  every withheld path the guides name is on a line labelled "private repository only"
@@ -56,6 +57,21 @@ def main():
                         and LABEL not in line.lower():
                     bad.append('E3 %s names %s, which the export withholds, on a line not labelled "%s"'
                                % (g, tok, LABEL))
+
+    # IN AN EXPORTED COPY this tree IS the real export (its watermark at the root), and the export script
+    # refuses to run there: the deny list never travels (public mirror run 46758185471 read UNKNOWN). So
+    # E1 runs the check over this tree itself; in the private repository it builds a fresh export.
+    if os.path.isfile(os.path.join(ROOT, G.WATERMARK)):
+        r = subprocess.run([sys.executable, CHECK], capture_output=True, text=True, cwd=ROOT)
+        print('  E1 check_maintainer_guides on this exported copy rc=%s' % r.returncode)
+        if r.returncode != 0:
+            bad.append('E1 the guides fail on this exported copy: %s' % (r.stdout + r.stderr).strip()[-500:])
+        for b in bad:
+            print('FAIL ' + b)
+        if bad:
+            return 1
+        print('PASS: the maintainer guides hold on this neutral export; a withheld path is named only as private.')
+        return 0
 
     work = tempfile.mkdtemp(prefix='guides-export-')
     try:

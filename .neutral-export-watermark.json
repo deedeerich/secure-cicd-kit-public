@@ -1,5 +1,5 @@
 {
-  "exported_at_utc": "2026-12-01T22:17:26Z",
+  "exported_at_utc": "2026-12-02T00:03:48Z",
   "files": {
     ".custody.json": "c89d48815473e6aa2ae0a6b7f62ca33301867fe87c0ef062ae3c512dc73965a0",
     ".env.example": "7bc398cc8530884a775da7c78ff4b44e6d44b95f3b6cd82ed98f62de1290b461",
@@ -750,7 +750,7 @@
     "tests/prove_github_token_stays_on_its_host.py": "9fb336f53b8cb1791eff5ccc7cb0cc93c6bf12be73475640b84b4c3361fad3fd",
     "tests/prove_gosec_modules.py": "c7cde2e99b71ef1561ad969ef925796556a3d0087ddd494587020aa83e706c1f",
     "tests/prove_governance_profiles.py": "955eac533d20277cb836bd3812b8069323e8620f23726a2b82d10019d0c4377f",
-    "tests/prove_guides_on_export.py": "e2fa69bcf582905f4a747a0b30172eb5e764561beec610319c0d8dea6fd4c7c0",
+    "tests/prove_guides_on_export.py": "6cdbf3903cb2ce2577307723e386fe1b6254600726207fc7995e3c1bd7e55c81",
     "tests/prove_handoff_extended.py": "47d7ed8da2872d49614949f324ae20aa4d0d85dfb939e3c7240df0f1e1fe8b9a",
     "tests/prove_harness_pair_gate.py": "b5a63ec2775b0ffc9c7a4f28b20d377010b4a345933fff7a58745ee1a1ded3f4",
     "tests/prove_harness_teardown.py": "853a4260a79bcdcdf95a522f313cb6cec42e6eb3e72812898cbe55d874cdb6d7",
@@ -963,7 +963,7 @@
   "note": "Written by scripts/export_for_adoption.py. It records what this copy RECEIVED, so the next export can tell a source change from a change made here. Deleting it does not break anything; it only forces the next export to be told its baseline with --baseline.",
   "profile": "neutral",
   "source": "the kit's source repository (commit recorded; branch names are not)",
-  "source_commit": "18cc6b92fc84ee44aa2e98a36d9167eaac9a6ac7",
+  "source_commit": "3297eeec6c42842eb3b99fd1acda488a5f4cdea4",
   "source_dirty": false,
   "unresolved_conflicts": {}
 }
