@@ -133,14 +133,19 @@ jobs:
     # docs/roadmap/FUTURE_WORK.md. Do not let this comment imply the mapping exists.
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The gate only reads files. A token left in .git/config is one every later step, and any
+          # tool it runs, can use (workbench adoption K11; tests/prove_workflow_policy_rules.py OWN).
+          persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install parser
-        run: python -m pip install --quiet PyYAML
+        # Exact version, the one .github/tool-pins.json names (the Dependabot reusable pins the same).
+        run: python -m pip install --quiet pyyaml==6.0.3
 
       - name: Evaluate policy
         id: policy
@@ -472,11 +477,21 @@ jobs:
           # AT BASELINE MEANS "AS STRONG AS THIS KIT SHIPS IT", NOT "AS STRONG AS IT COULD BE".
           #   NONEMPTY  at baseline when any value was supplied
           #   max:N     at baseline when the number is N or below
+          #   subset:L  at baseline when every comma item (trimmed, any case) is in L; empty included.
+          #             An allowlist of EXEMPTIONS: fewer is stricter, an item beyond L is the weakening
+          #             (KDEC-082, consumer defect D-B: trusted_orgs "" read as a weakening).
           #   literal   at baseline on exact equality
           at_baseline() {
             case "$2" in
               NONEMPTY) [ -n "$1" ] ;;
               max:*)    [ -n "$1" ] && [ "$1" -le "${2#max:}" ] 2>/dev/null ;;
+              subset:*)
+                _allow=",$(printf '%s' "${2#subset:}" | tr 'A-Z' 'a-z' | tr -d ' \t'),"
+                set -f   # an owner of "*" is compared as text, never globbed against the checkout
+                for _o in $(printf '%s' "$1" | tr 'A-Z' 'a-z' | tr -d ' \t' | tr ',' ' '); do
+                  case "$_allow" in *",$_o,"*) ;; *) set +f; return 1 ;; esac
+                done
+                set +f ;;
               *)        [ "$1" = "$2" ] ;;
             esac
           }
@@ -516,7 +531,7 @@ jobs:
           }
 
           posture workflows_path          SCOPE_NARROWED   ".github/workflows"  workflow-policy        "$W_WORKFLOWS_PATH"
-          posture trusted_orgs            SCOPE_NARROWED   "actions,github,azure,docker,hashicorp" action-pinning "$W_TRUSTED_ORGS"
+          posture trusted_orgs            SCOPE_NARROWED   "subset:actions,github,azure,docker,hashicorp" action-pinning "$W_TRUSTED_ORGS"
           posture require_sha_pinning     CONTROL_DISABLED true                 action-pinning         "$W_REQUIRE_SHA_PINNING"
           posture allow_deploy_on_push    GATE_SOFTENED    false                deploy-trigger-policy  "$W_ALLOW_DEPLOY_ON_PUSH"
           posture soft_fail               GATE_SOFTENED    false                workflow-policy        "$W_SOFT_FAIL"

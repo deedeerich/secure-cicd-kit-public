@@ -66,11 +66,21 @@ def run(root, today, known=None):
     out = io.StringIO()
     saved = sys.argv
     sys.argv = ['check_doc_currency.py', '--today', today]
+    # SEEDED registers decide as a RELEASE (KDEC-076): inside a pull request's own run the gate would
+    # otherwise excuse a seeded expired entry the change does not touch (hosted run 46736187775, D4).
+    saved_env = {k: os.environ.get(k) for k in ('ACCEPTANCE_MODE', 'ACCEPTANCE_CHANGED')}
+    os.environ['ACCEPTANCE_MODE'] = 'release'
+    os.environ.pop('ACCEPTANCE_CHANGED', None)
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             rc = C.main()
     finally:
         sys.argv = saved
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     return rc, out.getvalue()
 
 

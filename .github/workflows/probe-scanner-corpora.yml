@@ -26,9 +26,13 @@ on:
       - tests/corpora/**
       - .github/workflows/probe-scanner-corpora.yml
 
+# A push may supersede a push, never a dispatched or scheduled measurement (lane L-SG; the same
+# rule as validate-scanners.yml, whose dispatch runs later pushes cancelled). The event name splits
+# the group, and only push and pull_request runs cancel their predecessor.
+# tests/prove_validate_scanners_matrix.py M8.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -39,18 +43,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Measure checkov over the seeded Terraform corpus and compare with the registry
         env:
-          # ghcr.io/bridgecrewio/checkov:3.3.30 -- the image checkov-action@v12 names (fetched
-          # 2026-10-21). Pulled BY DIGEST: a tag can move, a digest cannot.
-          IMAGE: ghcr.io/bridgecrewio/checkov@sha256:4b65e89f1fde292249fc0aa0d0db43302c036dfe39f7370b2d3517571082b894
+          # ghcr.io/bridgecrewio/checkov:3.4.3 -- the image checkov-action v12.3139.0 names (fetched
+          # 2026-12-02). Pulled BY DIGEST: a tag can move, a digest cannot.
+          IMAGE: ghcr.io/bridgecrewio/checkov@sha256:bfe9d70bb7f044aba49bd99675813445f106dee6072da583f51008cb667f3a63
         run: |
           set -euo pipefail
           docker pull "$IMAGE"
           docker run --rm --entrypoint python -v "$GITHUB_WORKSPACE:/kit:ro" -w /kit "$IMAGE" \
             -I tests/corpora/probe_iac_corpus.py --tool checkov --cmd checkov \
-            --tool-version 3.3.30 --check
+            --tool-version 3.4.3 --check
 
   trivy:
     name: "CORPUS: trivy config ${{ matrix.version }}"
@@ -65,8 +69,8 @@ jobs:
           - version: "0.70.0"
             sha256: "8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install trivy (pinned, digest-verified)
@@ -86,6 +90,128 @@ jobs:
           V: ${{ matrix.version }}
         run: |
           set -euo pipefail
-          python -m pip install --quiet pyyaml==6.0.2
+          python -m pip install --quiet pyyaml==6.0.3
           python -I tests/corpora/probe_iac_corpus.py --tool trivy-config \
             --cmd "$RUNNER_TEMP/trivy/trivy" --tool-version "$V" --check
+
+  # PHP (lane L-PHP): sast-semgrep's PHP range (scanner-registry.yaml version_support
+  # sast-semgrep/php) is READ because tests/corpora/php_corpus.py measured the job's own Semgrep:
+  # the semgrep/semgrep 1.178.0 image the job's `container:` names, by the SAME digest (lane L-SG;
+  # tests/prove_php_corpus.py P8 holds the two equal). The image carries no PyYAML, so it
+  # measures inside the container and the runner compares.
+  semgrep-php:
+    name: "CORPUS: semgrep PHP (semgrep/semgrep 1.178.0, the sast-semgrep job's image, by digest)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Measure the job's Semgrep over the seeded PHP corpus
+        env:
+          # semgrep/semgrep 1.178.0 (image created 2026-09-23), the digest the sast-semgrep job pins.
+          # A tag can move, a digest cannot.
+          IMAGE: semgrep/semgrep@sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker run --rm --user 0 -e HOME=/tmp --entrypoint python3 \
+            -v "$GITHUB_WORKSPACE:/kit:ro" -v "$RUNNER_TEMP:/out" -w /kit "$IMAGE" \
+            -I tests/corpora/probe_php_corpus.py --cmd semgrep --tool-version 1.178.0 \
+            --out /out/php-corpus.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Compare the PHP measurement with the registry
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pyyaml==6.0.3
+          python -I tests/corpora/probe_php_corpus.py --from "$RUNNER_TEMP/php-corpus.json" --check
+
+  # NODE (Node 24 lane, 2026-12-02): the three Node rows of version_support are MEASURED by
+  # tests/corpora/node_corpus.py (.mjs and .ts variants, ES2020..ES2025 and explicit resource
+  # management, Node 14..24). Each job re-measures the tool the kit runs and compares (--check);
+  # tests/prove_node_corpus.py N7 holds the pins below equal to the jobs'.
+  semgrep-node:
+    name: "CORPUS: semgrep JS/TS (semgrep/semgrep 1.178.0, the sast-semgrep job's image, by digest)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure the job's Semgrep over the seeded JS/TS corpus
+        env:
+          IMAGE: semgrep/semgrep@sha256:32e459968daabe7ab86968184a29109b9564aa00392401156f9788452b42786b
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker run --rm --user 0 -e HOME=/tmp --entrypoint python3 \
+            -v "$GITHUB_WORKSPACE:/kit:ro" -v "$RUNNER_TEMP:/out" -w /kit "$IMAGE" \
+            -I tests/corpora/probe_node_corpus.py --tool semgrep --cmd semgrep --tool-version 1.178.0 \
+            --out /out/node-semgrep.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Compare the measurement with the registry
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pyyaml==6.0.3
+          python -I tests/corpora/probe_node_corpus.py --from "$RUNNER_TEMP/node-semgrep.json" --check
+
+  codeql-node:
+    name: "CORPUS: CodeQL JS/TS (bundle 2.27.4, the one codeql-action v4.39.2 pins)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the CodeQL JavaScript bundle (pinned, digest-verified)
+        env:
+          V: "2.27.4"
+          SHA: "082e798c97831283a2a5f69e9198c51270e5767013d5333daeeab6520af9ce72"
+        run: |
+          set -euo pipefail
+          t="codeql-bundle-javascript-linux64.tar.zst"
+          curl -sSfL --retry 3 --connect-timeout 20 -o "$RUNNER_TEMP/$t" \
+            "https://github.com/github/codeql-action/releases/download/codeql-bundle-v${V}/$t"
+          echo "${SHA}  $RUNNER_TEMP/$t" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/$t" -C "$RUNNER_TEMP"
+      - name: Measure CodeQL over the seeded JS/TS corpus and compare with the registry
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pyyaml==6.0.3
+          python -I tests/corpora/probe_node_corpus.py --tool codeql --cmd "$RUNNER_TEMP/codeql/codeql" \
+            --tool-version 2.27.4 --check
+
+  eslint-node:
+    name: "CORPUS: ESLint never drops an unparseable file (eslint 9.39.5)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install ESLint (exact version, no install scripts)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/eslint" && cd "$RUNNER_TEMP/eslint"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts --save-exact eslint@9.39.5
+      - name: Measure ESLint over the seeded JS/TS corpus and compare with the registry
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pyyaml==6.0.3
+          python -I tests/corpora/probe_node_corpus.py --tool eslint \
+            --cmd "node $RUNNER_TEMP/eslint/node_modules/eslint/bin/eslint.js" --tool-version 9.39.5 --check

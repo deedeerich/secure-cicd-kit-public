@@ -95,8 +95,10 @@ MARKERS = {
     # manifest row nothing can check is a claim, not a control.
     'CodeQL taint tracking (security-extended)': [r'security-extended', r'security-and-quality'],
     'XSS ruleset (semgrep p/xss)': [r'p/xss'],
-    'Trivy (filesystem: vuln + secret + licence)': [r'scanners:\s*vuln,secret,license'],
-    'Trivy (container image)': [r'scan-type:\s*image'],
+    # trivy-action's `with:` keys, or (KDEC-027, trivy-action gone) the TRIVY_* env and the CLI.
+    'Trivy (filesystem: vuln + secret + licence)': [r'scanners:\s*vuln,secret,license',
+                                                     r'TRIVY_SCANNERS:\s*vuln,secret,license'],
+    'Trivy (container image)': [r'scan-type:\s*image', r'\brun:\s*trivy\s+image\b'],
     'SBOM licence inventory': [r'sbom_licenses\.py'],
 }
 
@@ -137,13 +139,16 @@ def workflow_text():
     """-> {path: text} for BOTH layers, keyed by a path that says which layer it is.
 
     Scanning only .github/workflows was fine while everything lived in one place. The moment the
-    AM capabilities moved to overlays/, that check reported them as "declared implemented and
+    engagement capabilities moved to overlays/, that check reported them as "declared implemented and
     invoked nowhere" -- a true statement about the wrong search scope. A checker that cannot see
     half the tree reports absence and means "I did not look there", which is the failure this
     estate keeps finding in other forms.
     """
     blobs = {}
-    for base, tag in ((WF, 'core'), (OVERLAY_ROOT, 'overlay')):
+    # The core's composites are core too: a scanner job's body lives in .github/actions/<scanner>/
+    # since ledger L64, so detect-secrets, for one, is invoked nowhere else.
+    actions = os.path.join(ROOT, '.github', 'actions')
+    for base, tag in ((WF, 'core'), (actions, 'core'), (OVERLAY_ROOT, 'overlay')):
         if not os.path.isdir(base):
             continue
         for dp, _dn, fns in os.walk(base):
@@ -215,8 +220,8 @@ def main(argv=None):
                        if any(re.search(p, t, re.I) for p in pats))
         in_core = [f for f in found if f.startswith('core:')]
         in_overlay = [f for f in found if f.startswith('overlay:')]
-        declared_here = (r.get('Implemented before AM') == 'yes'
-                         or r.get('Completed during AM') == 'yes')
+        declared_here = (r.get('Implemented before engagement') == 'yes'
+                         or r.get('Completed during engagement') == 'yes')
         if declared_here and not found:
             problems.append('%s is declared implemented and is invoked nowhere' % cap)
         if not declared_here and found:

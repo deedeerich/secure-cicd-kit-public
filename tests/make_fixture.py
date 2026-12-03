@@ -183,6 +183,8 @@ add("dotnet/Fixture.csproj", """
         <!-- Known-vulnerable versions with published advisories -->
         <PackageReference Include="Newtonsoft.Json" Version="9.0.1" />
         <PackageReference Include="System.Text.Encodings.Web" Version="4.5.0" />
+        <!-- Not vulnerable: Vuln.cs needs it to compile, and CodeQL reads C# it cannot compile as a failed run -->
+        <PackageReference Include="System.Data.SqlClient" Version="4.9.0" />
       </ItemGroup>
     </Project>
     """, "deps:dotnet-vulnerable")
@@ -197,6 +199,10 @@ add("dotnet/Vuln.cs", """
             using var cmd = new SqlCommand(sql, conn);
             cmd.ExecuteNonQuery();
         }
+    }
+    // An entry point: CodeQL's buildless C# extraction compiles this project as an executable.
+    public static class Program {
+        public static void Main() { }
     }
     """, "sast:dotnet-semgrep")
 
@@ -228,6 +234,70 @@ add("java/Vuln.java", """
         }
     }
     """, "sast:java-semgrep")
+
+# ---------------------------------------------------------------- php
+# PHP became a supported ecosystem in lane L-PHP (2026-10-21). One seeded class per file, so each
+# is graded on its own: a SQL injection, a reflected XSS and a command injection, each reported at
+# ERROR by Semgrep's p/php (measured on 1.90.0 and 1.178.0; tests/prove_semgrep_php.py), pinned to
+# the Semgrep job so another scanner cannot cover for it.
+PHP_HEAD = "<?php\n// SYNTHETIC SECURITY FIXTURE -- INTENTIONALLY VULNERABLE -- DO NOT DEPLOY.\n"
+
+# TRIVY READS composer.lock, NEVER composer.json (measured, trivy 0.71.2): the manifest is an input
+# with no expectation of its own, exactly as node/package.json is. config.platform.php pins the
+# PHP version resolve reads.
+add("php/composer.json", json.dumps({
+    "name": "fixture/php", "description": "synthetic, intentionally vulnerable",
+    "require": {"php": ">=7.4", "phpmailer/phpmailer": "5.2.18"},
+    "config": {"platform": {"php": "8.2.0"}},
+}, indent=4), None)
+
+# phpmailer/phpmailer v5.2.18: CVE-2016-10045 (CRITICAL, remote code execution through the mail()
+# sender) and four HIGH advisories, as trivy 0.71.2 reported them on 2026-10-21. Pinned to the
+# dependency scan, because the point is that Trivy's Composer path works through the consumer path.
+add("php/composer.lock", json.dumps({
+    "_readme": ["Synthetic lock file for a scanner fixture. Intentionally vulnerable."],
+    "content-hash": "0" * 32,
+    "packages": [{"name": "phpmailer/phpmailer", "version": "v5.2.18", "type": "library",
+                  "license": ["LGPL-2.1"]}],
+    "packages-dev": [], "aliases": [], "minimum-stability": "stable", "stability-flags": [],
+    "prefer-stable": False, "prefer-lowest": False, "platform": {"php": ">=7.4"},
+    "platform-dev": [], "plugin-api-version": "2.6.0",
+}, indent=4), "deps:php-cve", tool="trivy-deps")
+
+add("php/sqli.php", PHP_HEAD + textwrap.dedent("""
+    // semgrep p/php tainted-sql-string: request input concatenated into SQL
+    $id = $_GET['id'];
+    $conn = mysqli_connect('localhost', 'u', 'p', 'db');
+    $r = mysqli_query($conn, "SELECT * FROM users WHERE id = " . $id);
+    """).lstrip("\n"), "sast:php-sqli", tool="semgrep")
+
+add("php/xss.php", PHP_HEAD + textwrap.dedent("""
+    // semgrep p/php echoed-request: request input echoed unescaped
+    echo "Hello " . $_GET['name'];
+    """).lstrip("\n"), "sast:php-xss", tool="semgrep")
+
+add("php/cmd.php", PHP_HEAD + textwrap.dedent("""
+    // semgrep p/php tainted-exec: request input in a shell command
+    system("ping -c 1 " . $_GET['host']);
+    """).lstrip("\n"), "sast:php-command-injection", tool="semgrep")
+
+# PHP 8.5 THAT SEMGREP CANNOT FULLY PARSE (owner, 2026-10-22: "scan what parses, flag the rest";
+# KDEC-016 amended). The `final` promoted property and the `(void)` cast draw PartialParsing on
+# Semgrep 1.178.0, so the sast-semgrep job reports this file PARTIAL (PARSE_PARTIAL_PHP_SYNTAX) and
+# keeps every finding -- the three seeds above still BLOCK under the negative's own policy
+# (soft_fail_sast false), so the PHP-only negative still fails as designed. NO expectation of its
+# own: the request input below reached system() and Semgrep reported it anyway when measured
+# (2026-10-22, the job's image), but a finding inside a file the tool could not fully parse is a
+# recovery, not a contract -- the contract is that the file is NAMED, which
+# tests/prove_semgrep_php.py S8 proves.
+add("php/php85.php", PHP_HEAD + textwrap.dedent("""
+    // PHP 8.5: final promoted property and the (void) cast -- Semgrep PartialParsing (PARTIAL)
+    final class Box {
+        public function __construct(final public int $size) {}
+    }
+    (void) strlen("ignored");
+    system("ping -c 1 " . $_GET['host']);
+    """).lstrip("\n"), None)
 
 # ------------------------------------------------- second roots (monorepo shape)
 # A single root cannot prove multi-root discovery. The workflow used to take the FIRST
@@ -368,10 +438,57 @@ add("infra/Dockerfile", """
     """, "iac:dockerfile", tool="trivy-iac")
 
 
+# ---------------------------------------------------------------- depcheck seed (R-48, KDEC-076 M1)
+# Dependency-Check's CLI reads no dependencies from a standalone pom.xml (lane L-NV, 2026-10-21), so
+# java/pom.xml above seeds nothing IT can detect. It does read a JAR's Maven coordinates. This seed is
+# a CODE-FREE JAR: only a manifest and log4j-core 2.14.1's coordinates (pom.properties, pom.xml) -- no
+# class file, nothing that can execute -- with fixed timestamps, so its bytes never move. Written only
+# by validate-scanners.yml's depcheck leg (`--depcheck-seed fixture/java/lib`), not into the shared
+# fixture, so no other probe's result changes. Registered in tests/negative-test-manifest.json as
+# "depcheck-seed/log4j-core-2.14.1.jar"; proved by tests/prove_depcheck_jar_seed.py.
+DEPCHECK_SEED = "log4j-core-2.14.1.jar"
+_COORD = "META-INF/maven/org.apache.logging.log4j/log4j-core/"
+
+
+def write_depcheck_seed(out_dir: str) -> Path:
+    import zipfile
+    d = Path(out_dir)
+    d.mkdir(parents=True, exist_ok=True)
+    jar = d / DEPCHECK_SEED
+    pom = textwrap.dedent("""\
+        <project xmlns="http://maven.apache.org/POM/4.0.0">
+          <modelVersion>4.0.0</modelVersion>
+          <groupId>org.apache.logging.log4j</groupId>
+          <artifactId>log4j-core</artifactId>
+          <version>2.14.1</version>
+          <name>SYNTHETIC SEED -- coordinates only, no code (tests/make_fixture.py)</name>
+        </project>
+        """)
+    entries = [
+        ("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nCreated-By: tests/make_fixture.py (synthetic seed)\r\n\r\n"),
+        (_COORD + "pom.properties", "groupId=org.apache.logging.log4j\nartifactId=log4j-core\nversion=2.14.1\n"),
+        (_COORD + "pom.xml", pom),
+    ]
+    with zipfile.ZipFile(jar, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for name, body in entries:
+            info = zipfile.ZipInfo(name, date_time=(2021, 12, 10, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            z.writestr(info, body)
+    return jar
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out")
+    ap.add_argument("--depcheck-seed", metavar="DIR",
+                    help="write only the code-free log4j-core 2.14.1 JAR into DIR (the depcheck probe's seed)")
     a = ap.parse_args()
+    if a.depcheck_seed:
+        print(f"depcheck seed written: {write_depcheck_seed(a.depcheck_seed)}")
+        return 0
+    if not a.out:
+        ap.error("--out is required (or --depcheck-seed DIR)")
     root = Path(a.out)
     root.mkdir(parents=True, exist_ok=True)
 

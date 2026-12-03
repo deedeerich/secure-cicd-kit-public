@@ -24,7 +24,7 @@ because "we intended to check" is exactly how this class of leak ships.
 Add project-specific patterns with --deny; they are matched case-insensitively.
 """
 from __future__ import annotations
-import argparse, hashlib, json, os, re, shutil, subprocess, sys, datetime
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, datetime
 
 # ── INCREMENTAL EXPORT: the second and every later time ──────────────────────────────
 #
@@ -81,7 +81,7 @@ def exportable(rel: str) -> bool:
     parts = rel.split("/")
     if parts[0] in EXCLUDE_TREES and not overlay_allowed(rel):
         return False
-    if parts[0] in EXCLUDE_TOP or (len(parts) > 1 and parts[1] in EXCLUDE_TOP):
+    if excluded_by_folder(rel):
         return False
     if any(p in {".git", "__pycache__", ".pytest_cache"} for p in parts):
         return False
@@ -89,7 +89,9 @@ def exportable(rel: str) -> bool:
         return False
     if os.path.basename(rel) == WATERMARK:
         return False
-    if rel in EXCLUDE_PATHS:
+    if path_excluded(rel):
+        return False
+    if rel in _LICENSE_OMIT:
         return False
     return True
 
@@ -183,7 +185,8 @@ NEVER_LIFT_MARKER = "!"
 
 
 def load_profile(script_dir: str, name: str, deny: list[tuple[str, str]]):
-    """-> (overlays to include, deny list with the profile's lifts removed, lift notes).
+    """-> (overlays to include, deny list with the profile's lifts removed, lift notes,
+          EXCLUDE_PATHS entries this recipient receives).
 
     Raises ValueError with an operator-readable reason rather than returning a partial result.
     Every failure here is a case where proceeding would produce a copy whose contents do not
@@ -198,7 +201,7 @@ def load_profile(script_dir: str, name: str, deny: list[tuple[str, str]]):
         raise ValueError(f"no profile {name!r} in {PROFILE_DIR}/. "
                          + (f"Available: {', '.join(avail)}" if avail else "There are none yet."))
 
-    overlays, lifts = [], []
+    overlays, lifts, paths = [], [], []
     for ln, raw in enumerate(open(path, encoding="utf-8"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -214,9 +217,25 @@ def load_profile(script_dir: str, name: str, deny: list[tuple[str, str]]):
                 raise ValueError(f"{name}.txt line {ln}: LIFT with no reason after '||'. "
                                  "A lift without a stated reason cannot be reviewed later.")
             lifts.append((pat, why, ln))
+        elif verb == "INCLUDE_PATH":
+            # A PATH THE NEUTRAL EXPORT WITHHOLDS, SENT TO THIS RECIPIENT. Only an EXCLUDE_PATHS
+            # entry can be named: anything else already ships (or is withheld for a reason a
+            # profile may not override -- the deny list, .context, another overlay), so naming it
+            # is a stale or mistaken line, refused like a LIFT that matches nothing.
+            rel, _, why = rest.partition("||")
+            rel, why = rel.strip(), why.strip()
+            if not why:
+                raise ValueError(f"{name}.txt line {ln}: INCLUDE_PATH with no reason after '||'. "
+                                 "A path sent to one recipient without a stated reason cannot be "
+                                 "reviewed later.")
+            if rel not in EXCLUDE_PATHS:
+                raise ValueError(f"{name}.txt line {ln}: INCLUDE_PATH {rel!r} is not a path the "
+                                 "export withholds (EXCLUDE_PATHS), so including it means nothing; "
+                                 "fix the profile.")
+            paths.append(rel)
         else:
             raise ValueError(f"{name}.txt line {ln}: unknown directive {verb!r}. "
-                             "Expected INCLUDE_OVERLAY or LIFT.")
+                             "Expected INCLUDE_OVERLAY, INCLUDE_PATH or LIFT.")
 
     known = {p: never for p, _w, never in deny}
     for pat, _why, ln in lifts:
@@ -233,14 +252,14 @@ def load_profile(script_dir: str, name: str, deny: list[tuple[str, str]]):
 
     lifted = {p for p, _w, _l in lifts}
     kept = [(p, w, n) for p, w, n in deny if p not in lifted]
-    return overlays, kept, [(p, w) for p, w, _l in lifts]
+    return overlays, kept, [(p, w) for p, w, _l in lifts], paths
 
 
 # Never exported. .git is the important one — history outlives any file edit; it, __pycache__
 # and .pytest_cache are pruned by name wherever they occur (exportable, scan, and the copy).
 EXCLUDE_NAMES = {".DS_Store", "export-deny.txt"}
 
-# EXACT PATHS, from the source root, that never ship.
+# EXACT PATHS, from the source root, that a NEUTRAL export never ships.
 #
 # This used to be a set named for directories that held this path beside .git and the cache names,
 # and nothing ever read it: from the day it was written (2026-08-16) the file it names shipped in
@@ -249,7 +268,26 @@ EXCLUDE_NAMES = {".DS_Store", "export-deny.txt"}
 # repository's fixtures on a weekly schedule. It tests the kit where it is developed; in a
 # recipient's copy it is a scheduled job billing their minutes to re-test our fixtures, not part
 # of what they adopt. tests/prove_export_scope.py E2 and E6.
+#
+# A KIT HOST IS NOT A MERE RECIPIENT (owner ruling, 2026-11-03). A copy that an organisation runs as
+# ITS kit host -- the repository its other repositories call -- needs exactly this harness: it is
+# the pre-flight that proves the whole chain on that host's platform before any real pipeline runs,
+# and leaving it out left their old copy failing with 401s and nothing to replace it. So a profile
+# may name a path here with INCLUDE_PATH (a kit host's profile does), and the copy then ships, incrementally
+# updates and zips it like any other file. The workflow is dispatch-only by default there (its
+# schedule starts no job unless vars.KIT_CONSUMER_PATH_SCHEDULE is 'true'), so the minutes reason
+# no longer applies to it. The NEUTRAL export keeps withholding it: a neutral copy has no named
+# recipient whose platform it is a pre-flight for, and the public mirror runs the kit's own
+# self-test. tests/prove_export_scope.py E6 and E11.
 EXCLUDE_PATHS = {".github/workflows/consumer-path-test.yml"}
+
+# The EXCLUDE_PATHS entries the current profile sends (INCLUDE_PATH). Empty for a neutral export.
+_INCLUDED_PATHS: set = set()
+
+
+def path_excluded(rel: str) -> bool:
+    """Is this exact path withheld from the copy being made?"""
+    return rel in EXCLUDE_PATHS and rel not in _INCLUDED_PATHS
 
 # NEITHER THE DENY LIST NOR THE PROFILES TRAVEL.
 #
@@ -265,6 +303,29 @@ EXCLUDE_PATHS = {".github/workflows/consumer-path-test.yml"}
 # first export prepared for the public mirror after the release to main, read before it was pushed.
 # A recipient's copy has its own history and needs none of it. tests/prove_export_scope.py.
 EXCLUDE_TOP = {"export-profiles", ".claude", ".context"}
+
+# A FIXTURE NAMED LIKE THE WORKSHOP IS STILL A FIXTURE (2026-11-17). The AI-agent inventory must
+# find a `.claude` folder, so its positive fixture holds one under tests/fixtures/. There, and only
+# there, a `.claude` folder is content; anywhere else it is excluded at any depth. One rule, used
+# by the full export, the incremental, the deny scan, the zip packer and the zip's re-check -- the
+# full export dropped the fixture while the incremental dropped `.claude` only at the top two
+# levels, so the two disagreed in both directions. tests/prove_export_scope.py E12.
+FIXTURE_ROOT = "tests/fixtures/"
+FIXTURE_CONTENT_DIRS = {".claude"}
+
+
+def excluded_dir(rel_dir: str) -> bool:
+    """Is the folder at `rel_dir` (relative, forward slashes) one an export never ships?"""
+    name = rel_dir.rstrip("/").rsplit("/", 1)[-1]
+    if name not in EXCLUDE_TOP:
+        return False
+    return not (name in FIXTURE_CONTENT_DIRS and rel_dir.startswith(FIXTURE_ROOT))
+
+
+def excluded_by_folder(rel: str) -> bool:
+    """Does any folder on the path of file `rel` exclude it?"""
+    parts = rel.split("/")[:-1]
+    return any(excluded_dir("/".join(parts[:i + 1])) for i in range(len(parts)))
 
 # OVERLAYS ARE NEVER EXPORTED, AND THIS IS ARCHITECTURE RATHER THAN HYGIENE.
 #
@@ -340,9 +401,9 @@ def scan(root: str, deny: list[tuple[str, str]]) -> list[tuple[str, int, str, st
         # their own name passes and a DIFFERENT consumer's name still blocks.
         keep = []
         for d in dirnames:
-            if d in {".git", "__pycache__", ".pytest_cache"} or d in EXCLUDE_TOP:
-                continue
             rel_d = os.path.relpath(os.path.join(dirpath, d), root).replace("\\", "/")
+            if d in {".git", "__pycache__", ".pytest_cache"} or excluded_dir(rel_d):
+                continue
             if d in EXCLUDE_TREES and os.path.dirname(rel_d) == "":
                 # overlays/ itself: descend only if some overlay under it is included
                 if not _INCLUDED_OVERLAYS:
@@ -376,6 +437,99 @@ def scan(root: str, deny: list[tuple[str, str]]) -> list[tuple[str, int, str, st
 NEUTRAL_PROFILE = "neutral"
 
 
+# ── LICENCE PUBLICATION IS A SWITCH, AND IT FAILS CLOSED (owner, 2026-12-03; KDEC-080 A1) ──────
+#
+# The private repository carries LICENSE (Apache-2.0) and NOTICE. Whether the PUBLIC copy carries
+# them is a separate, recorded decision: scripts/export-license.json `license_publication`.
+#
+#   HELD     the neutral copy omits LICENSE and NOTICE, and every `held_edits` entry rewrites the
+#            licence wording in the copy (README's License section states that no licence is granted
+#            and all rights are reserved). Each edit's `find` must occur EXACTLY ONCE in its file: a
+#            source document that changed under an edit refuses the export rather than letting the
+#            old licence wording through. After the edits, no shipped document may link LICENSE or
+#            NOTICE or keep a licence claim (HELD_FORBIDDEN).
+#   GRANTED  exactly the Apache-2.0 copy: LICENSE and NOTICE ship, every file as in the source.
+#
+# Anything else -- no file, unreadable JSON, a missing key, any other value (case matters) -- is a
+# REFUSAL with nothing written. A licence is never published by default. Profile (work-facing)
+# copies are not the public copy and are not affected. tests/prove_export_scope.py E13.
+LICENSE_SWITCH = "export-license.json"
+LICENSE_STATES = ("HELD", "GRANTED")
+HELD_FORBIDDEN = ("inbound = outbound", "Licensed under the Apache", "licensed under the [Apache",
+                  "kit-authored and Apache-2.0", "Developer Certificate of Origin")
+DEAD_LICENSE_LINK = re.compile(r"\]\((?:\.\./)*(?:LICENSE|NOTICE)\)")
+# Filled by main() for a neutral HELD export: the paths the copy never carries, and the edits.
+_LICENSE_OMIT: set = set()
+_HELD_EDITS: list = []
+
+
+def load_license_switch(script_dir: str) -> tuple[str, set, list]:
+    """-> (state, omitted paths, held edits). Raises ValueError naming why it cannot be trusted."""
+    path = os.path.join(script_dir, LICENSE_SWITCH)
+    try:
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except FileNotFoundError:
+        raise ValueError(f"scripts/{LICENSE_SWITCH} does not exist, so licence publication is not "
+                         f"recorded as HELD or GRANTED")
+    except (OSError, ValueError) as e:
+        raise ValueError(f"scripts/{LICENSE_SWITCH} cannot be read as JSON ({e})")
+    if not isinstance(cfg, dict) or "license_publication" not in cfg:
+        raise ValueError(f"scripts/{LICENSE_SWITCH} has no license_publication field")
+    state = cfg["license_publication"]
+    if state not in LICENSE_STATES:
+        raise ValueError(f"scripts/{LICENSE_SWITCH} license_publication is {state!r}; it must be "
+                         f"exactly one of {', '.join(LICENSE_STATES)}")
+    files = cfg.get("license_files")
+    if not isinstance(files, list) or not files or not all(isinstance(x, str) and x for x in files):
+        raise ValueError(f"scripts/{LICENSE_SWITCH} license_files must list the licence files")
+    edits = cfg.get("held_edits")
+    if not isinstance(edits, list) or not all(
+            isinstance(e, dict) and isinstance(e.get("path"), str) and isinstance(e.get("find"), str)
+            and e["find"] and isinstance(e.get("replace"), str) for e in edits):
+        raise ValueError(f"scripts/{LICENSE_SWITCH} held_edits must be a list of "
+                         f"{{path, find, replace}} with a non-empty find")
+    return state, set(files), edits
+
+
+def held_bytes(rel: str, data: bytes) -> bytes:
+    """The bytes `rel` ships as under HELD. Raises ValueError when an edit does not match once."""
+    mine = [e for e in _HELD_EDITS if e["path"] == rel]
+    if not mine:
+        return data
+    text = data.decode("utf-8")
+    crlf = "\r\n" in text
+    for e in mine:
+        find, repl = e["find"], e["replace"]
+        if crlf:
+            find, repl = find.replace("\n", "\r\n"), repl.replace("\n", "\r\n")
+        n = text.count(find)
+        if n != 1:
+            raise ValueError(f"licence HELD edit for {rel} matches {n} time(s), not exactly once: "
+                             f"{e['find'][:70]!r}. The source changed under it; update "
+                             f"scripts/{LICENSE_SWITCH}.")
+        text = text.replace(find, repl, 1)
+    return text.encode("utf-8")
+
+
+def held_problems(tree: str, rels) -> list[str]:
+    """After HELD edits: licence files present, dead licence links, or licence claims left."""
+    probs = [f"{r} is present" for r in sorted(_LICENSE_OMIT)
+             if os.path.exists(os.path.join(tree, r.replace("/", os.sep)))]
+    for rel in sorted(rels):
+        if not rel.endswith(".md"):
+            continue
+        fp = os.path.join(tree, rel.replace("/", os.sep))
+        if not os.path.isfile(fp):
+            continue
+        with open(fp, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        if DEAD_LICENSE_LINK.search(text):
+            probs.append(f"{rel} links LICENSE or NOTICE, which the copy does not carry")
+        probs += [f"{rel} still says {p!r}" for p in HELD_FORBIDDEN if p in text]
+    return probs
+
+
 def profile_label(name: str | None) -> str:
     return name or NEUTRAL_PROFILE
 
@@ -393,8 +547,11 @@ def regenerate_generated(dest: str) -> str | None:
     tool = os.path.join(dest, "tests", "capability_inventory.py")
     if not os.path.isfile(tool):
         return None
+    # PYTHONDONTWRITEBYTECODE: this runs INSIDE the copy, and nothing it imports may leave a
+    # compiled file behind in what ships (tests/prove_export_scope.py E10).
     p = subprocess.run([sys.executable, tool], cwd=dest, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")
+                       encoding="utf-8", errors="replace",
+                       env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
     if p.returncode != 0:
         return f"tests/capability_inventory.py exited {p.returncode}: {(p.stdout + p.stderr)[-300:]}"
     return None
@@ -404,6 +561,10 @@ def write_watermark(src: str, dest: str, head: str, branch: str, shipped: dict,
                     unresolved: dict | None = None, dirty_flag: bool = False,
                     profile: str | None = None) -> None:
     data = {
+        # The withheld paths this copy's profile sent (INCLUDE_PATH). A copy's checks read it to
+        # tell "the kit's copy of a withheld file, which must be checked" from "a file at that path
+        # the kit never sent". tests/prove_job_token_named.py T9.
+        "included_paths": sorted(_INCLUDED_PATHS),
         # WHO THIS COPY IS FOR. The rules a copy was taken under (which overlays it carries, which
         # names it may hold) are a fact about the destination, like the files it received, so they
         # are recorded here and every later incremental is refused unless it runs under the same
@@ -448,6 +609,23 @@ def incremental(src: str, a, deny: list, hit_count: int) -> int:
         return 1
 
     wm = read_watermark(dest)
+
+    # HELD: a destination that already carries a licence file would go on publishing it. Refused by
+    # name; removing it there is a decision for whoever owns that copy, never a silent side effect.
+    held_there = sorted(r for r in _LICENSE_OMIT
+                        if os.path.exists(os.path.join(dest, r.replace("/", os.sep))))
+    if held_there:
+        print(f"REFUSED (licence publication HELD): {dest} already holds {', '.join(held_there)}.")
+        print("This export publishes no licence, and an incremental cannot take one back. Remove")
+        print("it in that copy as its own reviewed change, or take a fresh full export with --out.")
+        return 1
+
+    def ship_bytes(rel: str) -> bytes:
+        with open(os.path.join(src, rel.replace("/", os.sep)), "rb") as f:
+            return held_bytes(rel, f.read())
+
+    def ship_hash(rel: str) -> str:
+        return hashlib.sha256(ship_bytes(rel)).hexdigest()
 
     # THE PROFILE IS BOUND TO THE DESTINATION. An incremental under different rules from the copy
     # it updates would mix two recipients' scopes in one tree: a neutral copy acquiring one
@@ -517,6 +695,13 @@ def incremental(src: str, a, deny: list, hit_count: int) -> int:
         if rel not in changed and exportable(rel) and os.path.isfile(
                 os.path.join(src, rel.replace("/", os.sep))):
             changed.append(rel)
+    # A path the profile includes that this copy has never received (it was withheld when the copy
+    # was taken, before the profile named it) is not in any diff since then: add it, so it arrives
+    # as a NEW file -- or, where the destination already holds something at that path, a CONFLICT.
+    for rel in sorted(_INCLUDED_PATHS):
+        if rel not in recorded and rel not in changed and os.path.isfile(
+                os.path.join(src, rel.replace("/", os.sep))):
+            changed.append(rel)
     changed = sorted(set(changed))
 
     # ── CLASSIFY BEFORE TOUCHING ANYTHING ───────────────────────────────────────────
@@ -537,7 +722,7 @@ def incremental(src: str, a, deny: list, hit_count: int) -> int:
             # Present in the destination but never shipped by this tool: it arrived some other
             # way, so there is no baseline hash and no way to tell an edit from a coincidence.
             conflicts.append((rel, "present in the destination but not in the watermark"))
-        elif sha256_of(dp) == sha256_of(sp):
+        elif sha256_of(dp) == ship_hash(rel):
             # ALREADY IDENTICAL TO THE SOURCE. Tested first, because it outranks both of the
             # cases below: a file reconciled by hand on the destination side looks like a
             # conflict by hash-against-baseline, and reporting it as one forever would train the
@@ -630,6 +815,37 @@ def incremental(src: str, a, deny: list, hit_count: int) -> int:
     to_write = list(new_files) + list(safe) + authorised
     shipped = dict(recorded)
 
+    if _LICENSE_OMIT:
+        # Checked on the tree as it WOULD be, before a byte moves.
+        would = {}
+        for dirpath, dns, fns in os.walk(dest):
+            dns[:] = [d for d in dns if d not in {".git", ".neutral-export-backups"}]
+            for fn in fns:
+                rel = os.path.relpath(os.path.join(dirpath, fn), dest).replace("\\", "/")
+                would[rel] = None
+        for rel in to_write:
+            would[rel] = None
+        probe = tempfile.mkdtemp(prefix="neutral-export-held-")
+        probs = []
+        try:
+            for rel in sorted(r for r in would if r.endswith(".md")):
+                data = (ship_bytes(rel) if rel in to_write
+                        else open(os.path.join(dest, rel.replace("/", os.sep)), "rb").read())
+                tp = os.path.join(probe, rel.replace("/", os.sep))
+                os.makedirs(os.path.dirname(tp), exist_ok=True)
+                with open(tp, "wb") as f:
+                    f.write(data)
+            probs = held_problems(probe, [r for r in would if r.endswith(".md")])
+        finally:
+            shutil.rmtree(probe, ignore_errors=True)
+        if probs:
+            print()
+            print("REFUSED (licence publication HELD): the copy would still publish licence terms:")
+            for pr in probs[:20]:
+                print(f"    {pr}")
+            print("Nothing was written.")
+            return 1
+
     # ── BACK UP BEFORE DISCARDING ───────────────────────────────────────────────────
     #
     # Only the authorised overwrites need this: new files destroy nothing, and a clean update
@@ -657,7 +873,10 @@ def incremental(src: str, a, deny: list, hit_count: int) -> int:
         dp = os.path.join(dest, rel.replace("/", os.sep))
         os.makedirs(os.path.dirname(dp), exist_ok=True)
         shutil.copy2(sp, dp)
-        shipped[rel] = sha256_of(sp)
+        if any(e["path"] == rel for e in _HELD_EDITS):
+            with open(dp, "wb") as f:
+                f.write(ship_bytes(rel))
+        shipped[rel] = ship_hash(rel)
         print(f"      [{i:4}/{n:<4}] {rel}", flush=True)
 
     removed = 0
@@ -707,6 +926,114 @@ def incremental(src: str, a, deny: list, hit_count: int) -> int:
     print()
     print("History was NOT exported, here or ever. Review the diff in the destination, then")
     print("commit it there as its own change.")
+    return 0
+
+
+# ── THE ZIP: WHAT LEAVES THIS MACHINE, CHECKED AT THE MOMENT IT IS PACKED ───────────────────
+#
+# The copy step above prunes __pycache__ and .pytest_cache, and the work package for 4060290
+# still carried 32 compiled .pyc files (2026-10-26). The copy was clean when it was written; the
+# copy's own checks were then run INSIDE it, Python cached every module they imported beside the
+# source, and the tree was zipped by hand afterwards. The exclusion guarded a step that was not
+# the last one.
+#
+# So the zip is made here, from the tree, and the tree is checked as it is packed: anything a
+# check run can leave (compiled files, test caches) and anything that must never ship (history,
+# continuity records, agent worktrees, export profiles, the deny list, an overlay the copy's own
+# profile did not include) is a REFUSAL, naming each path, with no zip written. Not a silent
+# skip: a tree holding them was used for something after the export, and the operator should
+# re-export or run the checks on a copy rather than learn to trust a filter.
+# tests/prove_export_scope.py E10.
+ZIP_REFUSE_DIRS = {".git", "__pycache__", ".pytest_cache", ".claude", ".context", "export-profiles"}
+
+
+def zip_refused_dir(rel_dir: str) -> bool:
+    """A folder the zip never holds: ZIP_REFUSE_DIRS, except a fixture's `.claude` (E12)."""
+    name = rel_dir.rstrip("/").rsplit("/", 1)[-1]
+    if name not in ZIP_REFUSE_DIRS:
+        return False
+    return not (name in FIXTURE_CONTENT_DIRS and rel_dir.startswith(FIXTURE_ROOT))
+ZIP_REFUSE_SUFFIXES = (".pyc", ".pyo")
+
+
+def zip_refusals(tree: str, allowed_overlays: set, allowed_paths: set = frozenset()) -> list[str]:
+    """-> every path in `tree` that must not be packed, relative and with forward slashes."""
+    bad = []
+    for dirpath, dirnames, filenames in os.walk(tree):
+        rel_dir = os.path.relpath(dirpath, tree).replace("\\", "/")
+        rel_dir = "" if rel_dir == "." else rel_dir + "/"
+        for d in sorted(dirnames):
+            if zip_refused_dir(rel_dir + d):
+                bad.append(rel_dir + d + "/")
+            elif rel_dir == "overlays/" and d not in allowed_overlays:
+                bad.append(rel_dir + d + "/  (an overlay this copy's profile does not include)")
+        dirnames[:] = [d for d in dirnames if not zip_refused_dir(rel_dir + d)
+                       and not (rel_dir == "overlays/" and d not in allowed_overlays)]
+        for fn in sorted(filenames):
+            rel = rel_dir + fn
+            if fn.endswith(ZIP_REFUSE_SUFFIXES) or fn in EXCLUDE_NAMES or (
+                    rel in EXCLUDE_PATHS and rel not in allowed_paths):
+                bad.append(rel)
+    return bad
+
+
+def zip_tree(tree: str, zip_path: str, allowed_overlays: set,
+             allowed_paths: set = frozenset()) -> int:
+    """Pack `tree` into `zip_path` under one top folder, or refuse and write nothing."""
+    import zipfile
+    tree = os.path.abspath(tree)
+    if not os.path.isdir(tree):
+        print(f"REFUSED: {tree} is not a directory.")
+        return 1
+    if not os.path.isfile(os.path.join(tree, WATERMARK)):
+        print(f"REFUSED: {tree} has no {WATERMARK}, so it is not a tree this tool exported.")
+        return 1
+    if os.path.exists(zip_path):
+        print(f"REFUSED: {zip_path} already exists. A zip is never overwritten; move it aside.")
+        return 1
+    bad = zip_refusals(tree, allowed_overlays, allowed_paths)
+    if bad:
+        print(f"REFUSED: the tree holds {len(bad)} path(s) that must not be packed:")
+        for b in bad[:40]:
+            print(f"    {b}")
+        if len(bad) > 40:
+            print(f"    ... {len(bad) - 40} more")
+        print()
+        print("Compiled files and test caches mean something was run INSIDE the exported tree")
+        print("after the export. Re-export, and run the copy's checks on a COPY of it, not on the")
+        print("tree you zip. Nothing was written.")
+        return 1
+    top = os.path.basename(tree.rstrip("\\/"))
+    files = []
+    for dirpath, _dn, fns in os.walk(tree):
+        for fn in fns:
+            fp = os.path.join(dirpath, fn)
+            files.append((os.path.relpath(fp, tree).replace("\\", "/"), fp))
+    files.sort()
+    partial = zip_path + ".partial"
+    try:
+        with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for rel, fp in files:
+                zf.write(fp, top + "/" + rel)
+        with zipfile.ZipFile(partial) as zf:
+            names = zf.namelist()
+            broken = zf.testzip()
+        # Re-check what was actually written, not what was meant to be.
+        leaked = [n for n in names if n.endswith(ZIP_REFUSE_SUFFIXES)
+                  or any(zip_refused_dir("/".join(n.split("/")[1:i + 1]))
+                         for i in range(1, len(n.split("/")) - 1))]
+        if broken or leaked or len(names) != len(files):
+            print(f"REFUSED: the written zip did not verify (bad entry {broken!r}, "
+                  f"{len(leaked)} forbidden entr(ies), {len(names)} of {len(files)} files).")
+            os.remove(partial)
+            return 1
+        os.replace(partial, zip_path)
+    except Exception:
+        if os.path.exists(partial):
+            os.remove(partial)
+        raise
+    print(f"zip    : {zip_path} ({len(names)} files, {os.path.getsize(zip_path)} bytes, "
+          f"top folder {top}/)")
     return 0
 
 
@@ -764,7 +1091,36 @@ def main() -> int:
     ap.add_argument("--force", action="store_true",
                     help="export anyway and list the leaks. Use only when every hit has been "
                          "reviewed and judged safe — it defeats the point of the gate.")
+    ap.add_argument("--zip", metavar="PATH",
+                    help="pack the copy into this zip (must not exist), refusing if the tree "
+                         "holds compiled files, caches, history or anything that never ships. "
+                         "With --out it packs the copy just written; with --zip-tree, a copy "
+                         "exported earlier.")
+    ap.add_argument("--zip-tree", metavar="DIR",
+                    help="with --zip: an existing exported tree to pack. Nothing is exported.")
     a = ap.parse_args()
+
+    if a.zip_tree:
+        if not a.zip or a.out or a.into:
+            print("--zip-tree takes --zip and nothing else: it packs a tree exported earlier.")
+            return 1
+        wm = read_watermark(a.zip_tree) or {}
+        prof = wm.get("profile")
+        allowed, allowed_paths = set(), set()
+        if prof and prof != NEUTRAL_PROFILE:
+            here = os.path.dirname(os.path.abspath(__file__))
+            listed = load_deny(here) or []
+            try:
+                got = load_profile(here, prof, listed)
+                allowed, allowed_paths = set(got[0]), set(got[3])
+            except ValueError as e:
+                print(f"REFUSED: the tree was exported under profile {prof!r}, which cannot be "
+                      f"read here: {e}")
+                return 1
+        return zip_tree(a.zip_tree, a.zip, allowed, allowed_paths)
+    if a.zip and a.into:
+        print("--zip packs a FULL export (--out) or an existing tree (--zip-tree), not --into.")
+        return 1
 
     if bool(a.out) == bool(a.into):
         print("give exactly one of --out (full export to a new directory) or "
@@ -830,7 +1186,7 @@ def main() -> int:
         return 1
     if a.profile:
         try:
-            include_overlays, deny, lifts = load_profile(here, a.profile, deny)
+            include_overlays, deny, lifts, include_paths = load_profile(here, a.profile, deny)
         except ValueError as e:
             print(f"profile refused: {e}")
             return 1
@@ -841,10 +1197,41 @@ def main() -> int:
                   f"{', '.join(missing_ov)}")
             return 1
         _INCLUDED_OVERLAYS.update(include_overlays)
+        _INCLUDED_PATHS.update(include_paths)
+
+    # LICENCE PUBLICATION (KDEC-080 A1): read for the neutral copy, refused when it cannot be trusted.
+    lic_state = None
+    if not a.profile:
+        try:
+            lic_state, lic_files, lic_edits = load_license_switch(here)
+        except ValueError as e:
+            print(f"REFUSED (licence publication): {e}.")
+            print("A licence is never published by default. Record HELD or GRANTED in")
+            print(f"scripts/{LICENSE_SWITCH} by a reviewed change, then run this again. Nothing was written.")
+            return 1
+        if lic_state == "HELD":
+            _LICENSE_OMIT.update(lic_files)
+            _HELD_EDITS.extend(lic_edits)
+            # Every edit must apply to the source as it stands, before anything is written.
+            for e in lic_edits:
+                sp = os.path.join(src, e["path"].replace("/", os.sep))
+                try:
+                    with open(sp, "rb") as f:
+                        held_bytes(e["path"], f.read())
+                except FileNotFoundError:
+                    print(f"REFUSED (licence publication HELD): {e['path']} named by a held edit "
+                          f"does not exist. Nothing was written.")
+                    return 1
+                except ValueError as err:
+                    print(f"REFUSED (licence publication HELD): {err} Nothing was written.")
+                    return 1
 
     print(f"source : {src}")
     print(f"export : {a.out or a.into}")
     print(f"patterns: {len(deny)}")
+    if lic_state:
+        print(f"licence: {lic_state}" + (f" (omits {', '.join(sorted(_LICENSE_OMIT))})"
+                                         if lic_state == "HELD" else ""))
     print()
 
     hits = scan(src, deny)
@@ -890,9 +1277,12 @@ def main() -> int:
             drop |= {".git"}
         drop |= {n for n in names if n in {"__pycache__", ".pytest_cache"}}
         rel_here = os.path.relpath(dirpath, src).replace("\\", "/")
-        drop |= {n for n in names if n in EXCLUDE_TOP}
         drop |= {n for n in names
-                 if (n if rel_here == "." else rel_here + "/" + n) in EXCLUDE_PATHS}
+                 if excluded_dir(n if rel_here == "." else rel_here + "/" + n)}
+        drop |= {n for n in names
+                 if path_excluded(n if rel_here == "." else rel_here + "/" + n)}
+        drop |= {n for n in names
+                 if (n if rel_here == "." else rel_here + "/" + n) in _LICENSE_OMIT}
         if rel_here == ".":
             # overlays/ as a whole: withheld entirely unless the profile named something in it
             drop |= {n for n in names if n in EXCLUDE_TREES and not _INCLUDED_OVERLAYS}
@@ -903,6 +1293,24 @@ def main() -> int:
 
     shutil.copytree(src, a.out, ignore=ignore)
     shutil.rmtree(os.path.join(a.out, ".git"), ignore_errors=True)
+    if _HELD_EDITS:
+        for rel in sorted({e["path"] for e in _HELD_EDITS}):
+            fp = os.path.join(a.out, rel.replace("/", os.sep))
+            with open(fp, "rb") as f:
+                data = held_bytes(rel, f.read())
+            with open(fp, "wb") as f:
+                f.write(data)
+    if _LICENSE_OMIT:
+        allrel = [os.path.relpath(os.path.join(dp, fn), a.out).replace("\\", "/")
+                  for dp, _dn, fns in os.walk(a.out) for fn in fns]
+        probs = held_problems(a.out, allrel)
+        if probs:
+            shutil.rmtree(a.out, ignore_errors=True)
+            print("REFUSED (licence publication HELD): the copy would still publish licence terms:")
+            for pr in probs[:20]:
+                print(f"    {pr}")
+            print(f"Add a held edit to scripts/{LICENSE_SWITCH} for each. Nothing was kept.")
+            return 1
     why = regenerate_generated(a.out)
     if why:
         print(f"REFUSED: a generated file could not be regenerated from the copy ({why}). The copy")
@@ -920,6 +1328,10 @@ Produced by `scripts/export_for_adoption.py` on **{stamp}**.
 **Git history was deliberately not exported.** Scrubbing a file does not scrub the commit that
 introduced it, so a clone would carry every removed name and number along with it. This copy
 starts from zero: `git init`, one commit, no inherited past.
+
+That is for a NEW standalone repository only. **Never run `git init` inside an existing clone.**
+To bring this copy into a repository that already exists, copy it in on a branch and commit it
+there like any other change, reviewing what it would overwrite first.
 
 ## What the gate checked
 
@@ -960,7 +1372,13 @@ Re-run the gate before any onward distribution. It is cheap and it fails closed.
     n = sum(len(fs) for _r, _d, fs in os.walk(a.out))
     print(f"exported {n} files")
     print("history: NOT included (fresh tree)")
-    print(f"\nnext:  cd {a.out} && git init && git add -A && git commit")
+    if a.zip:
+        rc = zip_tree(a.out, a.zip, set(_INCLUDED_OVERLAYS), set(_INCLUDED_PATHS))
+        if rc:
+            return rc
+        print("Run the copy's checks on an UNZIPPED COPY, never on the tree that was zipped.")
+    print(f"\nnext (a NEW standalone repository only -- never inside an existing clone):")
+    print(f"       cd {a.out} && git init && git add -A && git commit")
     return 0
 
 
