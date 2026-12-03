@@ -4,6 +4,9 @@ For a developer wiring a repository to the secure CI/CD kit for the first time. 
 background. At the end of the hour your repository runs the kit's security gate on every pull request, at
 the **crawl** level: it reports what it finds, and blocks only the few things that must never ship (a
 committed secret, a vulnerability attackers are actively exploiting, a known-malicious package).
+Starting stricter (`kit init --adoption-level walk` or `run`) is one option: kit init then also writes the
+**policy register** (`.security/policy-registration.json`), the only thing the gate reads its level from
+(section "How long you stay at crawl").
 
 If something here does not work, write it down in your team's friction log
 ([PILOT_FRICTION_LOG_TEMPLATE.md](PILOT_FRICTION_LOG_TEMPLATE.md)): every stuck point is a fix we owe.
@@ -71,10 +74,19 @@ or deploy type in this repository, so it wrote nothing. [KIT_INIT_STACK_UNKNOWN]
 | `.github/workflows/dependabot-config-check.yml` and `.github/dependabot.yml` | every manifest kept up to date; a pull request that adds a manifest nobody updates fails with the fix |
 | `.github/workflows/kit-init.yml` | re-running kit init later is a button |
 | `.github/workflows/dependabot-triage.yml`, `kit-api.yml` | only if you asked for them |
-| `.github/CODEOWNERS` (only when you have none) | a complete default: the approver teams own the workflows, `.kit/` and `id-mappings.json`, AppSec and platform the Dockerfiles and infrastructure code. **An existing CODEOWNERS is never changed**: kit init proposes its lines in `.kit/CODEOWNERS.proposed` and names any of your rules that would override them. `--codeowners customise` gives you a draft instead |
+| `.github/CODEOWNERS` (only when you have none) | when your teams are known (the org overlay, or `--appsec-team` / `--platform-team`), a complete default: the approver teams own the workflows, `.kit/` and `id-mappings.json`, AppSec and platform the Dockerfiles and infrastructure code. **With no team named it is a DRAFT**: its owners are `@YOUR_ORG/...` placeholders that own nothing, the file says so, and the checklist keeps an open item until you replace them. **An existing CODEOWNERS is never changed**: kit init proposes its lines in `.kit/CODEOWNERS.proposed` and names any of your rules that would override them. `--codeowners customise` gives you a draft instead |
+| `.security/policy-registration.json` (only with `--adoption-level walk` or `run`) | the repository's policy register: rung `walk` or `run` at every tier, decided by `--policy-authority` (default: the repository owner), with reviewers and an expiry. The gate reads its level **only** from this file, on the protected default branch, so the level takes effect after this pull request merges. At crawl none is written (crawl is the default) |
 | `.kit/environments.json`, `.kit/settings.json`, `.kit/ADOPTION_CHECKLIST.md` | the environments to create (a spec, not applied), your answers, and the checklist |
 
 Re-running kit init is safe: it updates its own files and **keeps any file you edited** (it lists them).
+
+**A repository that deploys nothing (`security.yml`) needs two more files the pull request does not add.**
+kit init does not write the workflow policy caller: copy the kit's `templates/policy.yml` to
+`.github/workflows/policy.yml` and pin it to the same kit SHA, or the `policy / Workflow policy` check the
+application rulesets require never reports ([BRANCH_PROTECTION_SETTINGS.md](BRANCH_PROTECTION_SETTINGS.md)
+section 3). And because the `Security gate` job passes `DECISION_REQUIRED` and advisories (only a deploy refuses
+them), add the single aggregate job that enforces the verdict and require it
+([CONSUMER_AGGREGATE.md](CONSUMER_AGGREGATE.md)).
 
 **Which branch the pull request targets.** kit init pushes the branch `kit-init/<first 12 characters of the kit
 SHA>` and opens the pull request against the repository's default branch (the `origin` remote's HEAD). If your
@@ -96,6 +108,13 @@ and on pull requests into `main` only. With `--base dev`, `dev` is already in bo
 long-lived branch to **both** `branches:` lists yourself, for example `branches: [main, dev]`. Without that, a pull
 request into that branch runs no gate, and a secret pushed to it is scanned only when it is merged into `main`
 (`LEAK_GATES.md`). You may edit the file: kit init then keeps your version and lists it.
+
+**History scanning reads every branch on `origin`.** With `scan_git_history: true` the secret scan checks out
+with `fetch-depth: 0` (every branch and tag) and gitleaks walks all of those refs, not only the pull request's
+commits or `main`. A test seed or a real secret on **any** branch pushed to `origin`, merged or not, is found and
+blocks **every** pull request until it is gone (removed from that branch's history, or the branch deleted) or
+registered as a ticketed secret exception ([POLICY_REGISTER.md](POLICY_REGISTER.md)). Generate test seeds at
+runtime instead of committing them.
 
 ## Minutes 10-25: the checklist (some of it needs an admin)
 
@@ -132,6 +151,16 @@ Merge the pull request. The gate runs on the push to `main` (and from now on, on
   fixing that do not block.
 - **Red** at crawl means one of the few blocking classes, or that the kit could not finish a scan. Read the
   next section.
+
+**A private repository without GitHub Code Security: CodeQL reads PARTIAL** (known defect D-10,
+[KNOWN_DEFECTS.md](../KNOWN_DEFECTS.md)). Code scanning is not licensed there, so discovery's platform probe reads
+it `UNAVAILABLE` and the CodeQL row is capped at `PARTIAL`, even though the analysis runs and its findings are
+kept in the evidence; only publishing to the Security tab is refused. Every private personal repository meets
+this. It is a coverage advisory (`PROCEED_WITH_ADVISORY`), not a finding in your code. What to do: read the
+CodeQL findings in the run's evidence (they are real findings); then either license Code Security for the
+repository, or, where the gate must pass strictly (an aggregate that refuses unaccepted advisories,
+[CONSUMER_AGGREGATE.md](CONSUMER_AGGREGATE.md)), record it as a named, dated, expiring acceptance with an
+approver who is not you. Never pre-accept it before you have seen it on a run.
 
 ## Minutes 40-50: reading the result
 
@@ -170,6 +199,14 @@ The optimal crawl is **4 weeks**; the summary flags it after **8 weeks** (prefer
 months** (26 weeks) is the hard maximum, where it is escalated to the platform lead. Nothing moves you to walk, or
 keeps you at crawl longer, by itself: a person changes the policy register. kit init writes the dates into the
 checklist.
+
+**The policy register is what sets the level** ([POLICY_REGISTER.md](POLICY_REGISTER.md)). The gate reads its rung
+only from `.security/policy-registration.json` on the protected default branch (and your organisation's central
+register); `.kit/settings.json` records the level for kit init and nothing reads it for the verdict. So
+`kit init --adoption-level walk` (or `run`) writes the register too, attributed to `--policy-authority` (default:
+the repository owner): merging that pull request under CODEOWNERS review is the sign-off, and the run summary then
+shows `rung_effective`. Moving up later is the same: re-run kit init with the new level, or edit the register in a
+reviewed pull request. Without a register every run is crawl.
 
 ## FAQ
 

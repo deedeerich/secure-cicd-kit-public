@@ -21,9 +21,18 @@ sweep printed "PASS ... none failed" over tests that exited 2, and read any exit
       entry names a job "Self-test required" needs that runs the test at the top level; a `person` entry is a
       test self-test.yml never runs. The self-test step sets KIT_SWEEP_RELEASE from the event, and a pull request
       into any other branch (the dev trunk) still reports UNKNOWN without failing.
+  U6  ONE DATED, SCOPED, EXPIRING ACCEPTANCE (KDEC-079, owner ruling 2026-12-02): the sweep's
+      RELEASE_ACCEPTED_UNKNOWN names exactly prove_kit_harness_pair.py, for exactly the reason "App credential
+      absent and harness pin null", owner kit-owner, ruled 2026-12-02, expiring 2027-01-01 (30 days). With
+      "today" INJECTED (never the wall clock): accepted on the ruling day and on the expiry day, printed as an
+      ACCEPTED-UNKNOWN line naming the expiry and never as a PASS; blocked the day after expiry; any OTHER
+      UNKNOWN still blocks beside it; a missing or malformed field, an extra field, a wrong reason, an empty
+      owner, a window over 30 days, a set pin, or a pair UNKNOWN for another cause blocks; and the acceptance
+      cannot cover a second test (adding one, or re-keying it, voids the whole table).
   MUTANTS (each must be caught): a swallowed check line; a check moved to a job the required check does not
       need; the battery reading rc 2 as PASS; the sweep folding rc 2 into its pass; a release sweep passing an
-      undeclared UNKNOWN; a table entry naming a job that does not run the test.
+      undeclared UNKNOWN; a table entry naming a job that does not run the test; an acceptance that ignores its
+      expiry; an acceptance that covers any test; an accepted UNKNOWN counted as a PASS.
 
 EXIT 0 all hold   1 any does not   2 PyYAML unavailable
 """
@@ -181,6 +190,98 @@ def release_problems(S, wf):
     return probs
 
 
+PAIR = 'prove_kit_harness_pair.py'
+PAIR_OUT = {PAIR: 'mutants 4/4\nUNKNOWN: HARNESS_LEG_NOT_RUN -- no harness root given'}
+
+
+def acceptance_claims(S):
+    """U6: the one release acceptance is dated, scoped to one test and one reason, expires, and never passes."""
+    import datetime
+    probs = []
+    table = getattr(S, 'RELEASE_ACCEPTED_UNKNOWN', None)
+    if not isinstance(table, dict) or not hasattr(S, 'decide_acceptance'):
+        return ['the sweep has no RELEASE_ACCEPTED_UNKNOWN table or decide_acceptance()']
+    want = {'reason': 'harness-app-credential-absent-and-pin-null', 'owner': 'kit-owner',
+            'ruled': '2026-12-02', 'expires': '2027-01-01', 'decision': 'KDEC-079'}
+    if sorted(table) != [PAIR]:
+        probs.append('the shipped acceptance names %r, not exactly [%r]' % (sorted(table), PAIR))
+    e = table.get(PAIR) or {}
+    for k, v in want.items():
+        if e.get(k) != v:
+            probs.append('the shipped acceptance has %s=%r, not the ruled %r' % (k, e.get(k), v))
+    day = datetime.date
+    ruled, last, after = day(2026, 12, 2), day(2027, 1, 1), day(2027, 1, 2)
+
+    def run(unknown, today, tbl=None, outputs=None, pin=None):
+        acc, notes = S.decide_acceptance(unknown, today, PAIR_OUT if outputs is None else outputs, pin,
+                                         table=copy.deepcopy(table) if tbl is None else tbl)
+        line, code = S.summary([], [], unknown, release=True, accepted=acc)
+        return acc, notes, line, code
+
+    # accepted before expiry, on the ruling day and on the last day; visible, and never a pass
+    for today in (ruled, last):
+        acc, notes, line, code = run([PAIR], today)
+        if code != 0 or PAIR not in acc:
+            probs.append('on %s the accepted pair UNKNOWN blocks (exit %r, %r)' % (today, code, notes))
+        txt = ' '.join(acc.values())
+        if 'ACCEPTED-UNKNOWN' not in txt or '2027-01-01' not in txt:
+            probs.append('on %s the acceptance line does not say ACCEPTED-UNKNOWN with its expiry: %r' % (today, txt))
+        if line.startswith('PASS') or 'UNKNOWN' not in line or 'ACCEPTED-UNKNOWN' not in line or 'not a pass' not in line:
+            probs.append('on %s the summary counts the accepted UNKNOWN as a pass or hides it: %r' % (today, line))
+    # without the release flag nothing changes: still UNKNOWN, still never a pass
+    acc, _ = S.decide_acceptance([PAIR], ruled, PAIR_OUT, None, table=copy.deepcopy(table))
+    line, code = S.summary([], [], [PAIR], release=False, accepted=acc)
+    if line.startswith('PASS'):
+        probs.append('a non-release sweep reads the accepted UNKNOWN as a pass: %r' % line)
+    # blocked after expiry (injected clock)
+    acc, notes, line, code = run([PAIR], after)
+    if code != 2 or 'RELEASE_BLOCKED_UNKNOWN' not in line or acc:
+        probs.append('on %s, after expiry, the pair UNKNOWN does not block (exit %r)' % (after, code))
+    # other UNKNOWNs still block beside it
+    acc, notes, line, code = run([PAIR, 'prove_other.py'], ruled)
+    if code != 2 or 'prove_other.py' not in line or PAIR in line.split(':', 1)[-1]:
+        probs.append('another UNKNOWN beside the accepted one does not block alone (exit %r, %r)' % (code, line))
+    # a malformed or missing field blocks (each one)
+    bad = []
+    for f in ('reason', 'why', 'owner', 'ruled', 'expires', 'decision'):
+        t = copy.deepcopy(table)
+        del t[PAIR][f]
+        bad.append(('missing %s' % f, t))
+    for f, v in (('expires', '2027-13-01'), ('expires', 20270101), ('expires', '2027-02-01'),
+                 ('expires', '2026-12-01'), ('ruled', 'yesterday'), ('owner', ''), ('owner', None),
+                 ('reason', 'any unknown'), ('decision', '   ')):
+        t = copy.deepcopy(table)
+        t[PAIR][f] = v
+        bad.append(('%s=%r' % (f, v), t))
+    t = copy.deepcopy(table)
+    t[PAIR]['scope'] = ['tests/**']
+    bad.append(('an extra field', t))
+    bad.append(('the entry is not a mapping', {PAIR: 'accepted'}))
+    bad.append(('the table is not a mapping', [PAIR]))
+    # the acceptance cannot cover a second test, or another one
+    t = copy.deepcopy(table)
+    t['prove_other.py'] = copy.deepcopy(t[PAIR])
+    bad.append(('a second test', t))
+    t = {'prove_other.py': copy.deepcopy(table[PAIR])}
+    bad.append(('re-keyed to another test', t))
+    for label, t in bad:
+        for unknown in ([PAIR], [PAIR, 'prove_other.py'], ['prove_other.py']):
+            acc, notes, line, code = run(unknown, ruled, tbl=t)
+            if code != 2 or acc:
+                probs.append('%s: a release over %s is not blocked (exit %r)' % (label, unknown, code))
+    # the reason must hold: a set pin, an unreadable pin, a pair UNKNOWN for another cause
+    for label, kw in (('a set pin', {'pin': 'a' * 40}), ('an unreadable pin', {'pin': 'unreadable (x)'}),
+                      ('another cause', {'outputs': {PAIR: 'UNKNOWN: PyYAML unavailable'}}),
+                      ('no output', {'outputs': {}})):
+        acc, notes, line, code = run([PAIR], ruled, **kw)
+        if code != 2 or acc:
+            probs.append('%s: the pair UNKNOWN is still accepted (exit %r)' % (label, code))
+    # the sweep reads the pin as shipped (null) and "today" only through acceptance_scope (KIT_TODAY)
+    if hasattr(S, 'read_pin') and S.read_pin(ROOT) is not None:
+        probs.append('the shipped pin is not null, so the ruled reason no longer holds: close or remove the acceptance')
+    return probs
+
+
 def main():
     try:
         import yaml
@@ -204,6 +305,9 @@ def main():
     check(not p, 'U4 the tree-clean sweep names an exit 2 as UNKNOWN and fails any exit that is not 0, 1 or 2', p)
     p = release_problems(S, wf)
     check(not p, 'U5 at a release a hosted UNKNOWN blocks unless the table truly says where it is decided', p)
+    p = acceptance_claims(S)
+    check(not p, 'U6 the one dated acceptance (KDEC-079) covers only the pair proof for one reason, expires '
+                 '2027-01-01, prints ACCEPTED-UNKNOWN and never passes; anything else UNKNOWN still blocks', p)
 
     print('Mutants (each must be caught):')
     bad = copy.deepcopy(wf)
@@ -234,12 +338,35 @@ def main():
                                          **{'prove_kit_harness_pair.py': ('job', 'actionlint')})
         summary = staticmethod(getattr(S, 'summary'))
     check(bool(release_problems(FakeT, wf)), 'M6 a table entry naming a job that does not run the test is caught')
+
+    class FakeE(object):
+        RELEASE_ACCEPTED_UNKNOWN = S.RELEASE_ACCEPTED_UNKNOWN
+        summary = staticmethod(S.summary)
+        read_pin = staticmethod(S.read_pin)
+
+        @staticmethod
+        def decide_acceptance(unknown, today, outputs, pin, table=None):
+            import datetime
+            return S.decide_acceptance(unknown, datetime.date(2026, 12, 2), outputs, pin, table=table)
+    check(bool(acceptance_claims(FakeE)), 'M7 an acceptance that ignores its expiry is caught')
+
+    class FakeW(FakeE):
+        @staticmethod
+        def decide_acceptance(unknown, today, outputs, pin, table=None):
+            return {t: 'ACCEPTED-UNKNOWN %s until 2027-01-01 -- NOT a pass' % t for t in unknown}, []
+    check(bool(acceptance_claims(FakeW)), 'M8 an acceptance that covers any test is caught')
+
+    class FakeP(FakeE):
+        decide_acceptance = staticmethod(S.decide_acceptance)
+        summary = staticmethod(lambda d, f, u, release=False, accepted=():
+                               ('PASS: none failed', 0) if set(u) <= set(accepted) else S.summary(d, f, u, release, accepted))
+    check(bool(acceptance_claims(FakeP)), 'M9 an accepted UNKNOWN counted as a PASS is caught')
     if FAILS:
         print('FAIL: %d claim(s)' % len(FAILS))
         return 1
     print('PASS: no runner of the kit\'s checks reads a missing tool as a pass, and the 13 checks this machine '
           'cannot run each run hosted under "Self-test required"; at a release an undeclared hosted UNKNOWN blocks; '
-          'six mutants caught.')
+          'the one dated acceptance (KDEC-079) holds its scope and expiry; nine mutants caught.')
     return 0
 
 

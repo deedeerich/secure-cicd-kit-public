@@ -139,7 +139,7 @@ also gates deploy on artifact identity and the security verdict through a `verdi
     (`iac-scan`): the seeded corpus `tests/corpora/terraform_corpus.py`, run by
     `tests/corpora/probe_iac_corpus.py`, measured checkov 3.3.29/3.3.30 and trivy 0.70.0/0.71.2
     reading every family 0.12..1.14 (2026-10-21), confirmed hosted by probe-scanner-corpora run
-    39640950138. So a Terraform root inside that range is served, and one above 1.14 is a proven
+    39640950138; checkov 3.4.3 (checkov-action v12.3139.0) re-measured the same range 2026-12-02. So a Terraform root inside that range is served, and one above 1.14 is a proven
     `VERSION_GAP`. Semgrep (outside PHP), gosec, eslint and cppcheck are still UNVERIFIED.
   - Without `advisory_causes` the deploy cannot tell, so at those tiers an advisory with no cause is
     refused: pass it. Below `uat` any gap is recorded and the deploy proceeds. The other causes are

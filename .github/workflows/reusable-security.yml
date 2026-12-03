@@ -130,7 +130,7 @@ on:
         description: "Node version for node/multi scans"
         type: string
         required: false
-        default: "20"
+        default: "24"
       enable_sbom:
         description: "Generate a CycloneDX SBOM and attach it as an artifact."
         type: boolean
@@ -186,6 +186,8 @@ on:
           Also scan full git HISTORY for secrets. Default false, deliberately: history scanning
           ignores `paths` and walks every commit in the repository, so a monorepo consumer asking
           to scan one service would get everything anyone ever committed. Slow, and repo-wide.
+          EVERY BRANCH ON ORIGIN, not only the PR's: the checkout fetches all refs (depth 0) and
+          gitleaks walks them, so one unmerged branch's committed test seeds block every PR (K10).
         type: boolean
         required: false
         default: false
@@ -2181,6 +2183,8 @@ jobs:
       # FINDINGS when enforce_lint is on, advisory_mode off, and ESLint or Ruff found violations;
       # '' otherwise. The job does not fail on it: the security gate enforces it (O-24).
       findings_state: ${{ steps.eslint.outputs.findings_state || steps.ruff.outputs.findings_state }}
+      # Files ESLint could not parse (VERSION_GAP), named for the report (Node 24 lane).
+      eslint_parse_gaps: ${{ steps.eslint.outputs.parse_gaps }}
     # Bounded so a stalled dependency cannot bill six hours (LM-001: unbounded execution
     # converts a dependency failure into uncontrolled cost).
     # NOT YET: a timeout still surfaces as a plain job failure. It SHOULD classify as
@@ -2339,7 +2343,13 @@ jobs:
           # `|| rc=$?`, not `; rc=$?`: this step runs under `bash -e`, where a bare ESLint exit 1
           # ended the step there -- red on any lint finding, enforce_lint on or off.
           rc=0
-          node_modules/.bin/eslint . || rc=$?
+          # A FILE THE PARSER CANNOT READ IS A VERSION_GAP, NAMED (Node 24 lane, 2026-12-02; the
+          # code-quality/eslint row, tests/corpora/node_corpus.py): ESLint reports it as a fatal
+          # "Parsing error", never silently; the consumer configures the parser, so the job names it.
+          node_modules/.bin/eslint . -f json -o .kit-eslint.json || rc=$?
+          [ -s .kit-eslint.json ] && node -e 'for (const f of JSON.parse(require("fs").readFileSync(".kit-eslint.json","utf8"))) for (const m of f.messages) console.log((m.fatal ? "fatal-parse " : "") + require("path").relative(".", f.filePath) + ":" + (m.line||0) + ":" + (m.column||0) + " " + (m.ruleId||"") + " " + m.message)' > .kit-eslint.txt && cat .kit-eslint.txt
+          for g in $(sed -n 's/^fatal-parse \([^:]*\):.*/\1/p' .kit-eslint.txt 2>/dev/null); do gaps="${gaps:-} ${dir#./}/$g"; done
+          rm -f .kit-eslint.json .kit-eslint.txt
           case "$rc" in
             0) echo "ESLint $dir: clean" ;;
             1) if [ "${IN_ENFORCE_LINT}" = "true" ] && [ "${IN_ADVISORY_MODE}" != "true" ]; then
@@ -2359,6 +2369,10 @@ jobs:
           # see them; a job that failed with nothing on record read as a crash, EVIDENCE_UNTRUSTED).
           # The step fails only when the tooling did: npm, or an unreadable root list.
           [ "$fail" = "1" ] && echo "findings_state=FINDINGS" >> "$GITHUB_OUTPUT"
+          if [ -n "${gaps:-}" ]; then
+            echo "parse_gaps=${gaps# }" >> "$GITHUB_OUTPUT"
+            echo "::warning title=VERSION_GAP (ESLint could not parse)::${gaps# }. Not linted; the eslint row is PARTIAL, never PASS."
+          fi
           exit 0
 
       - name: Setup Python
@@ -2778,7 +2792,7 @@ jobs:
         id: cs_semgrep
         if: always() && steps.sarif_semgrep.outputs.exists == 'true'
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           sarif_file: semgrep.sarif
           category: semgrep
@@ -2981,7 +2995,7 @@ jobs:
         id: cs_bandit
         if: always() && steps.sarif_bandit.outputs.exists == 'true'
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           sarif_file: bandit.sarif
           category: bandit
@@ -3071,7 +3085,7 @@ jobs:
         id: cq_init
         if: matrix.gate == 'true'
         continue-on-error: true
-        uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/init@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           languages: ${{ matrix.lang }}
           # From the plan: `none` (buildless) or `autobuild` (go; java-kotlin with Kotlin).
@@ -3085,13 +3099,13 @@ jobs:
         id: cq_build
         if: matrix.gate == 'true' && steps.cq_init.outcome == 'success' && matrix.build_mode == 'autobuild'
         continue-on-error: true
-        uses: github/codeql-action/autobuild@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/autobuild@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
 
       - name: CodeQL — analyse
         id: cq_analyze
         if: matrix.gate == 'true' && steps.cq_init.outcome == 'success'
         continue-on-error: true
-        uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/analyze@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           category: "/language:${{ matrix.lang }}"
           # NEVER, AND PUBLISHED BELOW AFTER REDACTION. `upload: always` sent the SARIF to the
@@ -3267,7 +3281,7 @@ jobs:
         id: cs_codeql
         if: always() && matrix.gate == 'true' && steps.cq_analyze.outcome == 'success'
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           sarif_file: codeql-results
           category: "/language:${{ matrix.lang }}"
@@ -3955,7 +3969,7 @@ jobs:
         id: cs_gosec
         if: always() && steps.sarif_gosec.outputs.exists == 'true'
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           sarif_file: gosec.sarif
           category: gosec
@@ -4305,7 +4319,7 @@ jobs:
         id: cs_img
         if: always() && steps.sarif_img.outputs.vuln == 'true'
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           sarif_file: trivy-image.sarif
           category: trivy-image
@@ -4350,7 +4364,7 @@ jobs:
         id: cs_img_secret
         if: always() && steps.sarif_img.outputs.secret == 'true'
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           sarif_file: trivy-image-secret.sarif
           category: trivy-image-secret
@@ -4657,7 +4671,7 @@ jobs:
         id: cs_osv
         if: always() && steps.sarif_osv.outputs.exists == 'true'
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@1fc58d04a4d4374f921bdac573c3811c240f9c26 # v4.39.2
         with:
           sarif_file: osv.sarif
           category: osv
@@ -5138,6 +5152,7 @@ jobs:
           D_DOCKERFILE: ${{ needs.plan.outputs.dockerfile }}
           R_LINT_GAPS: ${{ needs.deps-scan.outputs.lint_version_gaps }}
           R_HADOLINT_GAPS: ${{ needs.iac-scan.outputs.lint_version_gaps }}
+          R_ESLINT_GAPS: ${{ needs.code-quality.outputs.eslint_parse_gaps }}
           D_STATE: ${{ needs.plan.outputs.state }}
           P_CODESCAN: ${{ needs.plan.outputs.code_scanning }}
           P_SOURCE: ${{ needs.plan.outputs.platform_source }}
@@ -5316,12 +5331,12 @@ jobs:
           # AI-agent artifacts (KDEC-063): a static, advisory inventory in deps-scan. Applicable everywhere --
           # a repository with none is examined and holds none; configuration evidence, never runtime state.
           add "ai-artifacts"  APPLICABLE          "$R_DEPS"    "agent configuration (static)" 'ai-artifacts.sarif' deps-scan
-          for _ln in shellcheck psscriptanalyzer hadolint; do
-            _gaps="$R_LINT_GAPS"; [ "$_ln" = hadolint ] && _gaps="$R_HADOLINT_GAPS"
+          for _ln in shellcheck psscriptanalyzer hadolint eslint; do
+            _gaps="$R_LINT_GAPS"; [ "$_ln" = hadolint ] && _gaps="$R_HADOLINT_GAPS"; [ "$_ln" = eslint ] && _gaps="${R_ESLINT_GAPS:-}"
             _mine=""
             for _f in $_gaps; do
               case "$_ln:$_f" in
-                shellcheck:*.sh|shellcheck:*.bash|psscriptanalyzer:*.ps1|psscriptanalyzer:*.psm1|psscriptanalyzer:*.psd1|hadolint:*) _mine="$_mine $_f" ;;
+                shellcheck:*.sh|shellcheck:*.bash|psscriptanalyzer:*.ps1|psscriptanalyzer:*.psm1|psscriptanalyzer:*.psd1|hadolint:*|eslint:*) _mine="$_mine $_f" ;;
               esac
             done
             [ -n "$_mine" ] && [ -f "_states/state-$_ln.json" ] || continue
@@ -6044,11 +6059,13 @@ jobs:
           # scan's own count. Anything less and the secret BLOCKS, at every tier. An exception the
           # register refused (unticketed, unattributed, expired, not one finding) was never in force.
           # An image secret and a known-malicious package are not exceptable here.
-          secret_excepted=0; sx_used=""; sx_uncovered=""
+          # Every secret the scan counted is in the report's list, whatever its grade (KDEC-081, D-A).
+          # Each applied exception prints an ACCEPTED line; one naming no finding of this run is reported.
+          secret_excepted=0; sx_used=""; sx_uncovered=""; sx_stale=""; sx_seen=0; sx_total=0
           words_have() { case " $(printf '%s' "$1" | tr '\r\n' '  ') " in *" $2 "*) return 0 ;; esac; return 1; }
           case "${P_STATE:-}" in POLICY_RESOLVED|POLICY_DECISION_EXPIRED|EXCEPTION_RENEWAL_LIMIT|EXCEPTION_HISTORY_UNVERIFIED) sx_policy=1 ;; *) sx_policy=0 ;; esac
           if [ "${G_FS_SECRET_SCAN:-}" = "FINDINGS" ] && words_have "$secret_cause" secret-scan; then
-            sx_in_force=""
+            sx_in_force=""; sx_seen=1
             if [ "$sx_policy" = "1" ]; then
               sx_in_force=$(printf '%s' "${P_SECRET_EXCEPTIONS:-[]}" | jq -r '.[].finding' 2>/dev/null) || sx_in_force=""
             fi
@@ -6074,6 +6091,12 @@ jobs:
               echo "::error title=Secret not excepted::the policy register holds secret exceptions, and they do not cover every secret this run found (not covered: ${sx_uncovered:-none}; the scan counted ${G_SECRET_COUNT:-?}, the report fingerprinted ${sx_total}). The secret blocks."
             fi
           fi
+          if [ "$sx_policy" = "1" ]; then
+            for fp in $(printf '%s' "${P_SECRET_EXCEPTIONS:-[]}" | jq -r '.[].finding' 2>/dev/null); do
+              words_have "${G_REPORT_SECRET_FINDINGS:-}" "$fp" || sx_stale="${sx_stale}${sx_stale:+ }${fp}"
+            done
+          fi
+          [ -z "$sx_stale" ] || echo "::warning title=Secret exception matches no finding::${sx_stale}: in force in the register, and no secret this run found has that fingerprint. It excepts nothing; remove it or correct the fingerprint."
           sx_applied_json='[]'
           if [ "$secret_excepted" = "1" ]; then
             sx_applied_json=$(printf '%s' "${P_SECRET_EXCEPTIONS:-[]}" | jq -c --arg used " $sx_used " \
@@ -6088,9 +6111,18 @@ jobs:
               echo "|---|---|---|---|---|---|"
               printf '%s' "$sx_applied_json" | jq -r '.[] | "| `\(.finding)` | \(.ticket) | \(.approver) | \(.expires) | \(.entry) | \(.history // "first exception") |"' 2>/dev/null
               echo ""
+              printf '%s' "$sx_applied_json" | jq -r '.[] | "- ACCEPTED secret `\(.finding)`: ticket \(.ticket), approver \(.approver), expires \(.expires), register entry \(.entry)"' 2>/dev/null
+              echo ""
               echo "> **An excepted secret is not a clean result.** Rotate it; the exception expires, and renewals are capped."
               echo ""
             fi
+            if [ "$sx_seen" = "1" ] && [ "$secret_excepted" != "1" ]; then
+              echo ""
+              echo "### Secrets NOT excepted (they block)"
+              echo ""
+              echo "- not covered by an exception in force: ${sx_uncovered:-none}; the scan counted ${G_SECRET_COUNT:-?}, the report fingerprinted ${sx_total}"
+            fi
+            for fp in $sx_stale; do echo "- exception \`$fp\` matches no finding in this run (it excepts nothing)"; done
             sx_refused=$(printf '%s' "${P_SECRET_EXCEPTION_REFUSALS:-[]}" | jq -r 'length' 2>/dev/null) || sx_refused=0
             if [ "${sx_refused:-0}" != "0" ]; then
               echo ""

@@ -20,6 +20,13 @@ every pull request forever, and a risk without a mitigation is a worry, not a pl
     B3  only `main` needs approval (owner 2026-11-18, KDEC-073): the long-lived `dev` ruleset requires the
         same status checks and blocks deletion and force pushes, but requires NO approval (no approving
         review, no code-owner review, no last-push approval); START_HERE_KIT.md says the same
+    B5  ONE single-developer application ruleset (workbench adoption K12, 2026-12-02): section 3b's
+        `main: application (solo)` requires EXACTLY the status checks of `main: application` (so a solo
+        repository is gated on the same checks), 0 approvals, signed commits and linear history; the solo
+        profile (developer-safety/branch-protection/solo.json, and its PROFILES.md row) requires the same
+        checks; PROFILES.md points at section 3b; and both say that a repository that deploys nothing
+        requires its own aggregate check (docs/adoption/CONSUMER_AGGREGATE.md), because the gate job passes
+        DECISION_REQUIRED and advisories
     R1  ROLLOUT_PLAN.md (owner, 2026-11-06, KDEC-041): the waves in order (greenfield and landing-zone-vended,
         existing at crawl report-only, walk only after the backlog is triaged, legacy never gated at walk
         until triaged); the approver SLA is the same business day with a backup approver; a missed SLA is
@@ -32,6 +39,8 @@ every pull request forever, and a risk without a mitigation is a worry, not a pl
     N4  a rollout plan that lets a missed SLA auto-approve, or gates legacy at walk before triage, is refused
     N5  a `dev` ruleset that requires an approval, or one that drops the status checks, is refused
     N6  section 3 without the note for a check kit init does not wire is refused (the B4 rule, on a seeded copy)
+    N7  a solo ruleset whose checks differ from the application ruleset's, or that drops signed commits, is
+        refused (the B5 rule, on a seeded copy)
 
 EXIT 0 all hold   1 any does not   2 PyYAML unavailable
 """
@@ -44,13 +53,17 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-AM = os.path.join(ROOT, 'docs', 'adoption', 'AUTOMERGE_RISKS_AND_ROLLOUT.md')
+AUTOMERGE_DOC = os.path.join(ROOT, 'docs', 'adoption', 'AUTOMERGE_RISKS_AND_ROLLOUT.md')
 BP = os.path.join(ROOT, 'docs', 'adoption', 'BRANCH_PROTECTION_SETTINGS.md')
 RISKS = ['compromised patch or minor release', 'Semver-violating breaking changes', 'Thin test coverage',
          'deploys to production without CAB', 'pull_request_target', 'Review fatigue', 'separation of duties',
          'grouped update hides', 'Transitive dependencies', 'Licence changes', 'Volume and noise']
 RP = os.path.join(ROOT, 'docs', 'adoption', 'ROLLOUT_PLAN.md')
-TYPES = ['main: kit', 'main: public mirror', 'main: application', 'main: infrastructure']
+TYPES = ['main: kit', 'main: public mirror', 'main: application', 'main: application (solo)', 'main: infrastructure']
+SOLO = 'main: application (solo)'
+SOLO_JSON = os.path.join(ROOT, 'developer-safety', 'branch-protection', 'solo.json')
+PROFILES = os.path.join(ROOT, 'developer-safety', 'branch-protection', 'PROFILES.md')
+AGGREGATE_DOC = 'docs/adoption/CONSUMER_AGGREGATE.md'
 DEV = 'dev: long-lived branch (checks, no approval)'
 START = os.path.join(ROOT, 'START_HERE_KIT.md')
 FAILS = []
@@ -229,6 +242,40 @@ def dev_problems(rs, emitted, start_text):
     return probs
 
 
+def _checks(d):
+    for r in (d or {}).get('rules') or []:
+        if r.get('type') == 'required_status_checks':
+            return sorted(c['context'] for c in r['parameters']['required_status_checks'])
+    return None
+
+
+def solo_problems(rs, bp_text, solo_json, profiles_text):
+    """B5 (K12): one single-developer application ruleset, the same checks everywhere it is described."""
+    probs = []
+    solo, app = rs.get(SOLO), rs.get('main: application')
+    if not solo:
+        return ['no %r ruleset in BRANCH_PROTECTION_SETTINGS.md' % SOLO]
+    if _checks(solo) != _checks(app):
+        probs.append('the solo ruleset requires %s; the application ruleset requires %s' % (_checks(solo), _checks(app)))
+    types = [r.get('type') for r in solo.get('rules') or []]
+    for need in ('required_signatures', 'required_linear_history'):
+        if need not in types:
+            probs.append('the solo ruleset lacks %s (the solo profile requires it)' % need)
+    for r in solo.get('rules') or []:
+        if r.get('type') == 'pull_request' and (r.get('parameters') or {}).get('required_approving_review_count') != 0:
+            probs.append('the solo ruleset requires an approval a single developer cannot give')
+    sj = sorted((solo_json.get('required_status_checks') or {}).get('contexts') or [])
+    if sj != _checks(app):
+        probs.append('solo.json requires %s; the application ruleset requires %s' % (sj, _checks(app)))
+    if '3b' not in profiles_text or 'BRANCH_PROTECTION_SETTINGS.md' not in profiles_text:
+        probs.append('PROFILES.md does not point the solo profile at BRANCH_PROTECTION_SETTINGS.md section 3b')
+    for name, text in (('BRANCH_PROTECTION_SETTINGS.md', bp_text), ('PROFILES.md', profiles_text)):
+        if AGGREGATE_DOC not in text or 'DECISION_REQUIRED' not in text:
+            probs.append('%s does not say a repository that deploys nothing requires its aggregate check (%s)'
+                         % (name, AGGREGATE_DOC))
+    return probs
+
+
 def main():
     try:
         import yaml  # noqa: F401
@@ -237,7 +284,7 @@ def main():
         return 2
     import check_branch_protection_profiles as CB
     emitted = set(CB.emitted(ROOT)[0]) | {'Self-test required'}
-    am = io.open(AM, encoding='utf-8').read()
+    am = io.open(AUTOMERGE_DOC, encoding='utf-8').read()
     bp = io.open(BP, encoding='utf-8').read()
     print('Adoption guides (auto-merge risks, branch protection):')
     p = automerge_problems(am)
@@ -272,6 +319,22 @@ def main():
         bad[DEV]['rules'] = [r for r in bad[DEV]['rules'] if r.get('type') != 'required_status_checks']
     check(any('lacks required_status_checks' in x for x in dev_problems(bad, emitted, start)),
           'N5 a dev ruleset that drops the status checks is refused')
+    solo_json = json.load(io.open(SOLO_JSON, encoding='utf-8'))
+    prof = io.open(PROFILES, encoding='utf-8').read()
+    p = solo_problems(rs, bp, solo_json, prof)
+    check(not p, 'B5 one solo application ruleset: the application checks, 0 approvals, signed + linear; solo.json, '
+          'PROFILES.md and the aggregate note agree', p)
+    if rs.get(SOLO):
+        bad = json.loads(json.dumps(rs))
+        for r in bad[SOLO]['rules']:
+            if r.get('type') == 'required_status_checks':
+                r['parameters']['required_status_checks'] = r['parameters']['required_status_checks'][:1]
+        check(any('the solo ruleset requires' in x for x in solo_problems(bad, bp, solo_json, prof)),
+              'N7 a solo ruleset with other checks than the application ruleset is refused')
+        bad = json.loads(json.dumps(rs))
+        bad[SOLO]['rules'] = [r for r in bad[SOLO]['rules'] if r.get('type') != 'required_signatures']
+        check(any('required_signatures' in x for x in solo_problems(bad, bp, solo_json, prof)),
+              'N7 a solo ruleset without signed commits is refused')
     rp = io.open(RP, encoding='utf-8').read()
     p = rollout_problems(rp, am, bp)
     check(not p, 'R1 the rollout plan: waves in order, report-only, legacy never at walk untriaged, same-day SLA, '

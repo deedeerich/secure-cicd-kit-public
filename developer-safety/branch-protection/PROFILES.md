@@ -33,12 +33,19 @@ For one engineer, or a team too small for meaningful peer review.
 | Require PR before merge | ✅ |
 | Required approvals | **0** — with compensating controls below |
 | Require conversation resolution | ✅ |
-| Required status checks | `security / Security gate` · `policy / Workflow policy` |
+| Required status checks | `security / Security gate` · `policy / Workflow policy` · `dependabot-config / Dependabot configuration matches the manifests` |
 | Require branches up to date | ✅ |
 | Require signed commits | ✅ |
 | Block force push / deletion | ✅ |
 | Admins exempt | ❌ **never** |
 | Production environment | Separate protection + explicit approval, even if self-approved |
+
+**The same profile as a ruleset** (the recommended form): `docs/adoption/BRANCH_PROTECTION_SETTINGS.md`
+section 3b, `main: application (solo)`. It requires exactly the checks of the application ruleset (section 3),
+so a single-developer repository is gated on the same checks as any other; only the approval count differs
+(workbench adoption K12, 2026-12-02). **A repository that deploys nothing** also requires its own aggregate
+check (`docs/adoption/CONSUMER_AGGREGATE.md`): `security / Security gate` passes `DECISION_REQUIRED` and every
+advisory, because only a deploy refuses them.
 
 **Compensating controls, all required:**
 

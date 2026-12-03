@@ -1,0 +1,53 @@
+{
+  "_what": "Licence publication for the NEUTRAL export (the public copy). Read by scripts/export_for_adoption.py on every neutral export. HELD: the copy carries no LICENSE and no NOTICE, and each held_edits entry rewrites the licence wording in the copy (each 'find' must occur exactly once in its file, or the export refuses). GRANTED: the copy carries LICENSE and NOTICE and every file exactly as in the source. Any other value, a missing key or a missing file refuses the export: a licence is never published by default. Profile (work-facing) copies are not affected. The source repository keeps LICENSE and NOTICE in either state. Changed only by a reviewed pull request (tests/prove_export_scope.py E13).",
+  "license_publication": "HELD",
+  "decided": "Owner ruling 2026-12-03: publish without a licence until the licence question is settled; GRANTED restores the Apache-2.0 export.",
+  "license_files": ["LICENSE", "NOTICE"],
+  "held_edits": [
+    {
+      "path": "README.md",
+      "find": "Licensed under the Apache License 2.0; see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party tools the\n",
+      "replace": "No license is granted for this repository yet, and all rights are reserved. Third-party tools the\n"
+    },
+    {
+      "path": "README.md",
+      "find": "How to contribute, and the sign-off each commit carries: [CONTRIBUTING.md](CONTRIBUTING.md).\n",
+      "replace": "Contributions are not being accepted until a license is published; see [CONTRIBUTING.md](CONTRIBUTING.md).\n"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "find": "## Licence and sign-off\n\nThe kit is licensed under the [Apache License, Version 2.0](LICENSE). **Contributions are accepted under\nApache-2.0 (inbound = outbound, section 5)**: by opening a pull request you agree that your contribution is\nlicensed under the same terms, and you confirm\nthat you wrote it or otherwise have the right to submit it under that licence: the\n[Developer Certificate of Origin 1.1](https://developercertificate.org/). Say so by signing off each\ncommit with your own name or handle (`git commit -s` adds the line):\n\n```\nSigned-off-by: Your Name or handle <address you are happy to publish>\n```\n\nDo not add employer names, internal hosts, tenant or subscription identifiers, or credentials to any\nfile: everything here is published. Third-party code you bring in keeps its own licence; name it in the\npull request so its attribution can be added to [NOTICE](NOTICE). Third-party tools the workflows only\ndownload and run are listed in [docs/THIRD_PARTY_TOOLS.md](docs/THIRD_PARTY_TOOLS.md); never vendor them.\n",
+      "replace": "## Contributions\n\nContributions are not being accepted until a license is published. No license is granted for this\nrepository yet, and all rights are reserved. Third-party tools the workflows only download and run keep\ntheir own licences and are listed in [docs/THIRD_PARTY_TOOLS.md](docs/THIRD_PARTY_TOOLS.md); never vendor them.\n"
+    },
+    {
+      "path": "docs/THIRD_PARTY_TOOLS.md",
+      "find": "The kit is licensed under the [Apache License, Version 2.0](../LICENSE). This repository holds **no\n",
+      "replace": "No license is granted for the kit itself yet, and all rights are reserved. This repository holds **no\n"
+    },
+    {
+      "path": "docs/THIRD_PARTY_TOOLS.md",
+      "find": "are kit-authored and Apache-2.0. |",
+      "replace": "are kit-authored and, like the rest of the kit, not yet licensed. |"
+    },
+    {
+      "path": "docs/THIRD_PARTY_TOOLS.md",
+      "find": "When a tool is added, add its row here, and its attribution to\n[NOTICE](../NOTICE) if it is ever bundled rather than fetched.\n",
+      "replace": "When a tool is added, add its row here, and record its attribution if it is ever bundled rather than\nfetched.\n"
+    },
+    {
+      "path": "docs/architecture/code-walkthrough/root-and-config.md",
+      "find": "contributions are accepted under Apache-2.0 (inbound = outbound) with a DCO sign-off;",
+      "replace": "contributions are not being accepted until a license is published;"
+    },
+    {
+      "path": "docs/architecture/code-walkthrough/root-and-config.md",
+      "find": "| `LICENSE` | The canonical Apache License 2.0 text, byte for byte (sha256 checked); the licence the kit is published under. | `README.md`, `CONTRIBUTING.md`, `NOTICE` | - | `tests/prove_export_scope.py` |\n",
+      "replace": ""
+    },
+    {
+      "path": "docs/architecture/code-walkthrough/root-and-config.md",
+      "find": "| `NOTICE` | The Apache-2.0 notice: project name, copyright holder (The Secure CI/CD Kit Authors), and that third-party tools run at runtime keep their own terms (docs/THIRD_PARTY_TOOLS.md). Third-party attributions are added here. | `README.md`, `CONTRIBUTING.md` | - | `tests/prove_export_scope.py` |\n",
+      "replace": ""
+    }
+  ]
+}

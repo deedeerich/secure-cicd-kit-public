@@ -1,0 +1,82 @@
+name: Consumer verdict
+description: >-
+  The ONE required check for a repository that deploys nothing (K3/K4/K14, KDEC-078 PROPOSED). The kit's
+  security gate job passes DECISION_REQUIRED and advisories (only a deploy refuses them), so requiring it
+  alone does not enforce the verdict. This step does: every job in `needs` succeeded, routing_result is
+  PROCEED (or PROCEED_WITH_ADVISORY whose every cause is a register exception or an in-force acceptance),
+  scanner obligations are SATISFIED, and -- optionally -- the rung, the workflow policy verdict and the
+  Dependabot configuration state. Dated acceptances follow KDEC-076 (scripts/acceptance_scope.py): an
+  expired one blocks a release and any change in its scope, and warns elsewhere. Runs
+  scripts/consumer_verdict.py FROM THE KIT at the caller's pinned commit; docs/adoption/CONSUMER_AGGREGATE.md.
+inputs:
+  needs:
+    description: toJSON(needs) of the aggregate job.
+    required: true
+  require-jobs:
+    description: Comma-separated job ids that must be in `needs` (a dropped job cannot pass silently).
+    required: true
+  security-job:
+    description: The job id that calls reusable-security.yml.
+    required: false
+    default: security
+  policy-job:
+    description: The job id that calls workflow-policy-check.yml ('' = not checked).
+    required: false
+    default: ''
+  dependabot-job:
+    description: The job id that calls reusable-dependabot-config-check.yml ('' = not checked).
+    required: false
+    default: ''
+  require-rung:
+    description: crawl | walk | run ('' = not checked). Below it FAILS on a push to the default branch, warns elsewhere.
+    required: false
+    default: ''
+  acceptances:
+    description: Path to the repository's acceptance file (schema kit-consumer-acceptances/1; '' = none).
+    required: false
+    default: ''
+  token:
+    description: Reads the pull request's changed files (KDEC-076 scope); pull-requests read.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  verdict:
+    description: PASS or FAIL.
+    value: ${{ steps.v.outputs.verdict }}
+runs:
+  using: composite
+  steps:
+    - id: v
+      shell: bash
+      env:
+        KIT_NEEDS_JSON: ${{ inputs.needs }}
+        V_REQUIRE: ${{ inputs.require-jobs }}
+        V_SECURITY: ${{ inputs.security-job }}
+        V_POLICY: ${{ inputs.policy-job }}
+        V_DEPENDABOT: ${{ inputs.dependabot-job }}
+        V_RUNG: ${{ inputs.require-rung }}
+        V_ACCEPTANCES: ${{ inputs.acceptances }}
+        GH_TOKEN: ${{ inputs.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        V_SCRIPT: ${{ github.action_path }}/../../../scripts/consumer_verdict.py
+      run: |
+        set -uo pipefail
+        # KDEC-027: gh's token goes to this run's host only.
+        GH_HOST="${GITHUB_SERVER_URL:-https://github.com}"; export GH_HOST="${GH_HOST#*://}"
+        changed=()
+        case "${PR_NUMBER:-}" in
+          ''|*[!0-9]*) ;;
+          *) if gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" --jq '.[].filename' > "$RUNNER_TEMP/kit-changed.txt" 2>/dev/null; then
+               changed=(--changed-files "$RUNNER_TEMP/kit-changed.txt")
+             else
+               echo "::warning title=Changed files unknown::every acceptance's scope counts as touched (fail closed)."
+             fi ;;
+        esac
+        acc=(); [ -n "${V_ACCEPTANCES}" ] && acc=(--acceptances "${V_ACCEPTANCES}")
+        rc=0
+        python3 "${V_SCRIPT}" --require-jobs "${V_REQUIRE}" --security-job "${V_SECURITY}" \
+          --policy-job "${V_POLICY}" --dependabot-job "${V_DEPENDABOT}" --require-rung "${V_RUNG}" \
+          "${acc[@]}" "${changed[@]}" --out "$RUNNER_TEMP/kit-consumer-verdict" || rc=$?
+        if [ "$rc" = 0 ]; then echo "verdict=PASS" >> "$GITHUB_OUTPUT"; else echo "verdict=FAIL" >> "$GITHUB_OUTPUT"; fi
+        exit "$rc"

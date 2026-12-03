@@ -147,7 +147,7 @@ There is one genuine inversion, and it is not subtle once located.
 **The kit fixes the toolset version first, as a caller input, and never establishes the code
 version at all.**
 
-`reusable-security.yml:119-153` declares `python_version` (default `3.12`), `node_version` (`20`),
+`reusable-security.yml:119-153` declares `python_version` (default `3.12`), `node_version` (`24` since 2026-12-02; was `20`),
 `dotnet_version` (`8.0.x`), `go_version` (`1.22`) and `java_version` (`17`) as `workflow_call`
 inputs. They are consumed by `actions/setup-python@v7` at `:3188` and `:3460`,
 `actions/setup-node@v7` at `:3147`, `actions/setup-dotnet@v6` at `:4192`, `actions/setup-java@v5` at

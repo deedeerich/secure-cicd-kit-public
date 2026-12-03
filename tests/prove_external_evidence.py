@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """EXTERNAL EVIDENCE: a caller's own scanner reaches the SAME report -> gate -> ticketing path.
 
-WHY THIS EXISTS (lane L-AM, KDEC-028, owner 2026-10-23)
+WHY THIS EXISTS (KDEC-028, owner 2026-10-23)
 
     A caller may run a scanner the neutral kit does not ship -- an overlay's code-quality platform
     or its DAST -- in the same workflow run, before it calls the kit. Until this lane those

@@ -152,7 +152,7 @@ RUNTIME_TOOLS = {
                              '(KDEC-004); never on CI by design. Its offline half is '
                              'prove_live_runner_offline.py, which self-test runs',
     # In the kit, consumer-path-test.yml runs it and the census counts it as run. A neutral export
-    # withholds that workflow (a kit host's profile, consumer-am, ships it), so in a public copy it
+    # withholds that workflow (a kit host's profile ships it), so in a public copy it
     # is a tool a consumer runs against their own consumer-path results; its behaviour is proven by
     # prove_expected_signals_honest.py and prove_consumer_path_preflight.py C3.
     'verify_expected_signals.py': 'checks a consumer-path run\'s signals against an expected list; '

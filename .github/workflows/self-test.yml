@@ -846,6 +846,9 @@ jobs:
           # (syft 1.52.0/1.54.1, actionlint 1.7.7/1.7.12 and osv-scanner 2.6.0/2.7.0 were each
           # pinned twice until 2026-11-07, so a proof could measure one release and the job run another).
           python3 tests/check_tool_pins_single_version.py
+          # The shipped pre-commit config, as a consumer copies it: a consumer gitleaks path, toolchain
+          # hooks restricted to their stack, no committed .secrets.baseline (workbench adoption K6/K7).
+          python3 tests/prove_precommit_config.py
 
       - name: The NVD workflow's own steps must acquire, write, cache and report honestly
         run: |
@@ -1047,7 +1050,7 @@ jobs:
           # it says; a refused or unreadable policy is never the default.
           python3 tests/prove_gate_reads_rung.py
           python3 tests/prove_gate_policy_enforcement.py
-          # KDEC-028 (lane L-AM): a caller's own scanner delivered as external evidence is adopted
+          # KDEC-028: a caller's own scanner delivered as external evidence is adopted
           # by the report by contract, fingerprinted by its declared subject, routed by the rung,
           # and its secret/KEV/malicious class (external-floor) blocks at every rung.
           python3 tests/prove_external_evidence.py
@@ -1893,6 +1896,15 @@ jobs:
           # The PHP corpus probe (lane L-PHP): the same, for sast-semgrep's PHP range -- measured on
           # the job's own Semgrep image, a partial parse and a silent drop told from a read.
           python3 tests/prove_php_corpus.py
+          # The JS/TS corpus (Node 24 lane, 2026-12-02): the Node rows equal their recorded
+          # measurements, the families are facts about the runner's Node, and node_version's
+          # default is a supported line the corpus measures.
+          python3 tests/prove_node_corpus.py
+          python3 tests/prove_node_default_lts.py
+          # K3/K4/K14 (KDEC-078 PROPOSED): the scan-only consumer aggregate enforces the verdict and
+          # applies KDEC-076 to the consumer's own acceptances.
+          python3 tests/prove_consumer_verdict.py
+          python3 scripts/consumer_verdict.py --self-test
           # Real checkov and trivy SARIF: a real finding counts, a real clean run is never hollow.
           python3 tests/prove_real_sarif_corpus.py
 

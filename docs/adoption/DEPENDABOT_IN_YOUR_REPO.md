@@ -49,6 +49,15 @@ out, with the rule.
 - `rebase-strategy: auto`, so a pull request that conflicts with `main` is rebased for you. One that is
   merely behind `main` is asked to rebase by the kit's triage (`DEPENDABOT_TRIAGE.md` section 3b).
 - GitHub Actions used by your workflows and composite actions are kept current.
+- **A cooldown on every live entry** (since 2026-12-02): a new release waits before Dependabot
+  proposes it -- `default-days: 7`, `semver-major-days: 14`, `semver-minor-days: 7`,
+  `semver-patch-days: 7` (only `default-days` for Docker, Docker Compose, GitHub Actions, Terraform
+  and the other ecosystems without SemVer). A compromised release usually surfaces within days, and
+  the cooldown keeps it out of your pull requests until then. **Security updates are not delayed**
+  (Dependabot applies cooldown to version updates only). Above `crawl` (your `.kit/settings.json`
+  adoption level; no settings file counts as strict) the check **requires** a cooldown at least that
+  strict, and names each entry that has none or a weaker one; at `crawl` it is a note. Values stricter
+  than these are yours: `generate --write` keeps them.
 - **Left out by rule:** vendored code (`node_modules`, `vendor`, `third_party`, `.venv` ...) and build
   output (`dist`, `build`, `target`, `bin`, `obj`, `.terraform`).
 - **Test fixtures are held still:** a manifest under `fixtures`, `testdata` or similar gets an entry

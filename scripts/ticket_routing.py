@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TICKET ROUTING: which tracker project a finding's ticket is CREATED in. (KDEC-028, lane L-AM)
+"""TICKET ROUTING: which tracker project a finding's ticket is CREATED in. (KDEC-028)
 
 WHY THIS EXISTS
 

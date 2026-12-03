@@ -4,3 +4,7 @@
 *.bash text eol=lf
 # The vendored evidence-store client is pinned by a tree hash over its bytes (KDEC-068): LF everywhere.
 tools/evidence-store-client/** text eol=lf
+# The licence files ship byte-for-byte: LICENSE is the canonical Apache-2.0 text, checked by its sha256
+# in tests/prove_export_scope.py E13, so no checkout may rewrite its line endings.
+LICENSE        text eol=lf
+NOTICE         text eol=lf

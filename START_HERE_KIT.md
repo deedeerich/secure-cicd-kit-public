@@ -81,6 +81,12 @@ Or the button: copy `templates/kit-init.yml` into the repository, pin it, and ru
 `git branch -r --contains <sha>` shows on the kit repository your repositories call. A local commit cannot be
 resolved by GitHub, so every caller pinned to it fails. Add `--base dev` when the team merges into `dev` first.
 
+**The adoption level is set by the policy register, not by `.kit/settings.json`.** The gate reads its rung (crawl,
+walk, run) only from `.security/policy-registration.json` on the repository's protected default branch (and the
+organisation's central register, `docs/adoption/POLICY_REGISTER.md`). `kit init --adoption-level walk` or `run`
+writes that register for you, attributed to `--policy-authority` (default: the repository owner); without a register
+every run is crawl.
+
 **A repository someone wired by hand before** (copied templates, overlay pipelines): read
 `docs/adoption/MIGRATE_FROM_HAND_WIRED.md` first. kit init never overwrites a file it did not write; it lists it.
 

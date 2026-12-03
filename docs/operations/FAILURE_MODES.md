@@ -67,7 +67,9 @@ the first one. If you add a language, do the same — and print what you found.
 **Cause:** history scanning is repo-wide by nature and ignores `paths` entirely.
 
 **Fix:** `scan_git_history` defaults **false**. Turn it on deliberately; it is slow and its scope is
-the whole repository regardless of what you asked for.
+the whole repository regardless of what you asked for: the checkout is `fetch-depth: 0` (every branch and
+tag on `origin`) and gitleaks walks all of those refs, so a secret or committed test seed on ANY branch
+pushed to `origin`, merged or not, blocks every pull request (`docs/adoption/LEAK_GATES.md`).
 
 ---
 

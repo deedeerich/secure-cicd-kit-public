@@ -2394,8 +2394,14 @@ def batch(state_dir, disp_path, max_detail, run_url, expect=(), summary=None, fi
         # secret exception in the policy register names ONE finding by this `fp`; the gate excepts
         # a secret only when every one the secret scan reported is named, one exception each.
         # Secrets carry no durable identity (section 5.7), so `fp` is the key -- a hash, never text.
+        # EVERY FINDING, WHATEVER ITS GRADE, AND BEFORE DISPOSITIONS (consumer defect D-A, KDEC-081).
+        # The gate counts every secret the scan found (secret_count) and blocks each one at every
+        # severity; gitleaks writes no SARIF `level`, so its findings grade MEDIUM and the blocking
+        # list (`blk`, CRITICAL/HIGH) held none of them -- five correct exceptions still BLOCKED. A
+        # disposition is not how a secret is excepted (section 5.7), so it does not hide one here.
+        # tests/prove_report_counts_findings.py secret_medium/secret_mixed, and its MUTANT.
         if established and job == 'secret-scan':
-            secret_fps.extend(f['fp'] for f in blk)
+            secret_fps.extend(f['fp'] for f in findings)
         # EVERY CVE A DEPENDENCY OR IMAGE FINDING NAMES, FOR THE GATE'S KNOWN-EXPLOITED CHECK (KDEC-022
         # item 3): job:fp:CVE, over EVERY finding of an established row -- not only the blocking
         # severities, and not after dispositions: a CVE exploited in the wild blocks at every rung

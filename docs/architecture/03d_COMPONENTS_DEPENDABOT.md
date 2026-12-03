@@ -18,7 +18,7 @@ flowchart TB
   subgraph TB2["TB-2 · pull-request content to a privileged context"]
     CLS["classify  (contents: read, pull-requests: read)<br/>fetch-metadata; PR files and diffs as DATA;<br/>base branch protection; nothing checked out<br/>[T E]"]:::ctrl
   end
-  AM["auto-merge  (contents: write, pull-requests: write)<br/>gh pr merge --auto --squash, never --admin"]:::kit
+  AUTOMERGE["auto-merge  (contents: write, pull-requests: write)<br/>gh pr merge --auto --squash, never --admin"]:::kit
   HR["human-review  (pull-requests: write, issues: write)<br/>label, request review, one comment"]:::kit
   CL["close  (pull-requests: write)<br/>close with an explanation"]:::kit
   KC["keep-current  (contents: read, pull-requests: write)<br/>one rebase or recreate request per base commit"]:::kit
@@ -26,7 +26,7 @@ flowchart TB
   DEC[("decision.json, 90 days (C1)")]:::store
   GH{{"GitHub: merges only when every required check passes"}}:::ext
   PRT -->|"author is dependabot[bot]"| CLS
-  CLS -->|"auto_merge"| AM ==> GH
+  CLS -->|"auto_merge"| AUTOMERGE ==> GH
   CLS -->|"human_review"| HR
   CLS -->|"close"| CL
   CLS --> DEC

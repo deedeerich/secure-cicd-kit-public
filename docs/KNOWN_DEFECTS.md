@@ -568,7 +568,7 @@ eventually works around. That is the same muting dynamic as D-4, on a longer clo
 ## D-7 · The export-safety gate flags a file the exporter does not ship — **MINOR** · ANOTHER WORKER'S SURFACE
 
 **What it is.** `tests/check_export_safety.py` exits 1 with two denied-pattern hits in
-`scripts/export-profiles/consumer-am.txt`, introduced by `da6a1ac` *("A copy going TO someone
+a kit host's export profile under `scripts/export-profiles/`, introduced by `da6a1ac` *("A copy going TO someone
 should not be gated as though it were going past them")* — in-flight work on the export surface
 by another worker, landed partway through this pass.
 
@@ -581,10 +581,10 @@ its exclusion list:
 
 ```
 python tests/check_export_safety.py
-  -> 2 hit(s) in scripts/export-profiles/consumer-am.txt   exit 1
+  -> 2 hit(s) in scripts/export-profiles/<kit-host profile>.txt   exit 1
 
 python -c "import sys; sys.path.insert(0,'scripts'); import export_for_adoption as e; \
-           print(e.exportable('scripts/export-profiles/consumer-am.txt'))"
+           print(e.exportable('scripts/export-profiles/<kit-host profile>.txt'))"
   -> False
 ```
 
@@ -702,9 +702,9 @@ a hosted run on a ghe.com host is owed.
 still in the package, or why haven't you fixed it so that it runs and tests things out before a true
 run of the pipeline?"* The exporter withheld `.github/workflows/consumer-path-test.yml` from every
 export (`EXCLUDE_PATHS`: "tests the kit where it is developed; in a recipient's copy it is a scheduled
-job billing their minutes"). The consumer-am copy is not a mere recipient: it is that organisation's
-private kit HOST, which their other repositories call, on a GHE.com host with GitHub-hosted runners
-and GitHub Advanced Security off. It kept a pre-2026-10-16 copy of the workflow that failed with 401s,
+job billing their minutes"). A kit host's copy is not a mere recipient: it is an organisation's
+private kit HOST, which its other repositories call. The profile this defect was found on is a generic
+one: a GHE.com consumer, GitHub-hosted runners, GitHub Advanced Security off. It kept a pre-2026-10-16 copy of the workflow that failed with 401s,
 and no package replaced it; the documents told the owner to disable it.
 
 **Two defects behind it.** (1) Scope: the one run that proves caller → reusable → scanners → finding →
@@ -718,8 +718,8 @@ first on `60506ad`: a Semgrep signal flagged only by CodeQL graded 24/24).
 1. **A profile may send a withheld path**: `INCLUDE_PATH <path> || <reason>` in
    `scripts/export-profiles/*.txt`, only for an `EXCLUDE_PATHS` entry and only with a reason. The full
    export, the incremental (a never-received included path arrives as new; an older file at that path
-   is a CONFLICT, left alone), the zip and the watermark (`included_paths`) all honour it. consumer-am
-   includes the consumer path test; the neutral export still withholds it.
+   is a CONFLICT, left alone), the zip and the watermark (`included_paths`) all honour it. A kit host's
+   profile includes the consumer path test; the neutral export still withholds it.
 2. **Dispatch-only by default**: every job of the workflow is conditioned on
    `github.event_name != 'schedule' || vars.KIT_CONSUMER_PATH_SCHEDULE == 'true'`, so its weekly cron
    starts no job unless a repository opts in. The owner's use: run it by hand until green, disable
@@ -737,7 +737,7 @@ first on `60506ad`: a Semgrep signal flagged only by CodeQL graded 24/24).
 
 **Proof.** `tests/prove_consumer_path_preflight.py` C1..C4 (18 failures on `60506ad`), including the
 three assertion jobs run step by step as shipped on a simulated GHE.com host with GHAS off;
-`tests/prove_export_scope.py` E11 (synthetic kit-host profile) and E12 (the real consumer-am copy
+`tests/prove_export_scope.py` E11 (synthetic kit-host profile) and E12 (a real kit-host copy
 carries the workflow, the negative workflow, every fixture file, the generator and the verifier, and
 its `prove_job_token_named.py` checks the shipped file); `prove_job_token_named.py` T9 (seven cases).
 Local only; the first hosted run on a GHE.com host is the owner's dispatch after import.

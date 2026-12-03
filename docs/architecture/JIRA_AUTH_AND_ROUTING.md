@@ -1,6 +1,6 @@
 # Jira auth, ticket routing and test ticketing
 
-KDEC-028 (lane L-AM, owner 2026-10-23). This page covers three things:
+KDEC-028 (owner 2026-10-23). This page covers three things:
 
 - how the kit authenticates to Jira without a person's account;
 - how a finding's ticket reaches the right project or board;

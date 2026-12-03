@@ -8,7 +8,7 @@ WHY THIS EXISTS (owner ruling, 2026-11-03)
 
     The exporter left .github/workflows/consumer-path-test.yml out of every export ("it tests the
     kit where it is developed; in a recipient's copy it is a scheduled job billing their
-    minutes"). But the consumer-am copy is not a mere consumer: it is that organisation's private
+    minutes"). But a kit host's copy is not a mere consumer: it is an organisation's private
     HOST of the kit, which their other repositories call -- on a GHE.com host (data residency),
     GitHub-hosted runners, GitHub Advanced Security OFF. The consumer path test is exactly the
     run that proves the whole chain there -- caller -> reusable -> scanners -> finding -> gate ->

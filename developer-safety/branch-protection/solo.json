@@ -1,7 +1,8 @@
 {
   "required_status_checks": {
     "strict": true,
-    "contexts": ["security / Security gate", "policy / Workflow policy"]
+    "contexts": ["security / Security gate", "policy / Workflow policy",
+                 "dependabot-config / Dependabot configuration matches the manifests"]
   },
   "enforce_admins": true,
   "required_pull_request_reviews": {

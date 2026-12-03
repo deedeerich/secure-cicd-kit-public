@@ -38,7 +38,7 @@ SHA = '0123456789abcdef0123456789abcdef01234567'
 CORE = ('name: core\non:\n  workflow_call:\njobs:\n  scan:\n    runs-on: ubuntu-latest\n'
         '    steps:\n      - run: gitleaks detect --source .\n')
 # Origin values are capability_origin terms (assurance-taxonomy.yaml), as the shipped ledgers use.
-LEDGER = ('Capability,Origin,Custody,Implemented before AM,Completed during AM\n'
+LEDGER = ('Capability,Origin,Custody,Implemented before engagement,Completed during engagement\n'
           'gitleaks,PREEXISTING_NEUTRAL_IMPLEMENTATION,neutral,yes,no\n')
 
 

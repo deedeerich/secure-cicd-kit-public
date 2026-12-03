@@ -123,6 +123,11 @@ NOT_VOCABULARY = {
     # The negative-test manifest (owner 2026-11-19): the dismissal record it is built from is cited by its
     # filename stem (KIT_FIXTURE_ALERT_DISMISSALS_2026-11-19.md). A document name, not a state.
     "KIT_FIXTURE_ALERT_DISMISSALS_2026",
+    # The JS/TS corpus (Node 24 lane, 2026-12-02): the seed's env name, an env var naming Node
+    # binaries, and two data tables in tests/corpora/node_corpus.py. Identifiers, not states.
+    "CORPUS_INPUT", "KIT_NODE_LINES", "NODE_CHECK", "NODE_LINES",
+    # The consumer aggregate (K3/K4/K14): two env names it reads. Identifiers, not states.
+    "KIT_NEEDS_JSON", "GITHUB_DEFAULT_BRANCH",
     # Script-internal identifiers and shell variables.
     "WF_DIR", "TX_PY", "STRIP_PY", "TRUSTED_ORGS", "WORKFLOWS_PATH", "SCAN_DIRS", "SCAN_EXT",
     "NOT_VOCABULARY", "CAPABILITY_REGISTRY", "VALIDATION_REGISTRY", "TEST_RESOURCE_GROUP",
@@ -213,7 +218,7 @@ NOT_VOCABULARY = {
     # workflow. SETTINGS whose values are a number, a list of the tracker's own priority names
     # and a credential -- never states.
     "TICKET_CALL_BUDGET", "JIRA_PRIORITY_LADDER", "GH_TICKET_TOKEN",
-    # The same class (KDEC-028, lane L-AM): Jira auth and test-ticketing SETTINGS -- the auth mode
+    # The same class (KDEC-028): Jira auth and test-ticketing SETTINGS -- the auth mode
     # (basic|bearer), the site's cloud id, the real project keys a test run checks itself
     # against, and the ticketing mode the reusable workflow DERIVES from the ref (real|test,
     # lower-case values, never a state). And the constants and step env names that carry them:

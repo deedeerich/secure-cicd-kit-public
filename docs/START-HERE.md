@@ -6,17 +6,18 @@ Three doors. Pick the one matching what you're actually trying to do — you do 
 
 ## 🚪 Door 1 — I want to use this
 
-Follow in order. About an hour.
+Follow in order. About an hour for the first repository. The short version, with a caller you can copy, is
+the README's *From zero to a gated repository*.
 
 | # | Do | Read |
 |---|---|---|
-| **1** | Understand what it does and **what each scanner needs in order to see anything** | [`adoption/USAGE.md`](adoption/USAGE.md) |
-| **2** | Let other repos consume the kit — **it is invisible until you do**, and the error won't say so | [`adoption/SETUP.md`](adoption/SETUP.md) **§1.5** |
-| **3** | Add a caller to **one** repo (start from [`templates/security.yml`](../templates/security.yml); grant `contents: read`, `security-events: write`, `actions: read`), with `advisory_mode: true` and an attributed weakening, and run it manually | [`adoption/USAGE.md`](adoption/USAGE.md) → *Adopting this* |
-| **4** | Read the results. **Your first run will find things — that is the system working** | [`operations/FINDING_CLASSIFICATION.md`](operations/FINDING_CLASSIFICATION.md) |
-| **5** | *Azure only:* OIDC, GUI and CLI for every step | [`adoption/SETUP.md`](adoption/SETUP.md) |
+| **1** | Once per organisation: host your copy of the kit and **let other repos consume it** — **it is invisible until you do**, and the error won't say so | [`../START_HERE_KIT.md`](../START_HERE_KIT.md) · [`adoption/SETUP.md`](adoption/SETUP.md) **§1.5** |
+| **2** | Wire **one** repo with `kit init`, pinned to a published kit commit SHA (the button `templates/kit-init.yml`, or `scripts/kit_init.py`). By hand instead: start from [`templates/security.yml`](../templates/security.yml) and [`templates/policy.yml`](../templates/policy.yml) (grant `contents: read`, `security-events: write`, `actions: read`) | [`adoption/GETTING_STARTED_1_HOUR.md`](adoption/GETTING_STARTED_1_HOUR.md) · [`adoption/USAGE.md`](adoption/USAGE.md) → *Adopting this* |
+| **3** | Read the results. **Your first run will find things — that is the system working** | [`operations/FINDING_CLASSIFICATION.md`](operations/FINDING_CLASSIFICATION.md) |
+| **4** | Once the first run is green, require the gate: one aggregate check that enforces the verdict (a repo that deploys nothing), and the branch ruleset with the kit's exact check names | [`adoption/CONSUMER_AGGREGATE.md`](adoption/CONSUMER_AGGREGATE.md) · [`adoption/BRANCH_PROTECTION_SETTINGS.md`](adoption/BRANCH_PROTECTION_SETTINGS.md) §3 |
+| **5** | *Azure deploys only:* environments and OIDC, GUI and CLI for every step | [`adoption/SETUP.md`](adoption/SETUP.md) |
 
-> **Start in `advisory_mode`.** Everything runs and reports; non-secret findings do not block.
+> **Wiring by hand? Start in `advisory_mode`.** Everything runs and reports; non-secret findings do not block.
 > **Secrets block in every mode — advisory mode never covers them.** A leaked credential is live
 > exposure, not inherited debt, and the remediation is unambiguous: rotate it. The same holds for a
 > credential baked into a container image and for a known-malicious package. (Fixed at `09f073e`;
@@ -31,8 +32,8 @@ Follow in order. About an hour.
 >
 > **Wired by `kit init`?** Then skip `advisory_mode`. kit init starts the repository at **crawl**, and crawl already
 > reports without blocking: only secrets, known-exploited vulnerabilities and malicious packages block
-> ([`adoption/GETTING_STARTED_1_HOUR.md`](adoption/GETTING_STARTED_1_HOUR.md)). Step 3's `advisory_mode` is for a
-> caller you copy by hand from `templates/security.yml`.
+> ([`adoption/GETTING_STARTED_1_HOUR.md`](adoption/GETTING_STARTED_1_HOUR.md)). The `advisory_mode` above is for a
+> caller you copy by hand from `templates/security.yml` (step 2, by hand).
 > Learn your inherited baseline before you gate on it — a hard gate dropped onto an unknown backlog
 > gets the control switched off, which costs more coverage than the gate would ever have bought.
 

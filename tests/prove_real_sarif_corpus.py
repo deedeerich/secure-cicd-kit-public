@@ -5,8 +5,8 @@ WHY THIS EXISTS
 
     KNOWN_DEFECTS' "first thing to check": the validity code was written against SARIF the author
     imagined, and L01 (a clean bandit run read as hollow) was a disagreement with what the tool
-    really writes. tests/corpora/sarif/ holds REAL output -- checkov 3.3.30 and trivy 0.71.2 over
-    three Terraform directories, produced 2026-10-21. Trivy's local base URI is normalised to
+    really writes. tests/corpora/sarif/ holds REAL output -- checkov 3.4.3 (re-produced 2026-12-02,
+    R-52) and trivy 0.71.2 (2026-10-21) over three Terraform directories. Trivy's local base URI is normalised to
     file:///corpus/<kind>/, and every file went through scripts/redact_sarif.py, as SARIF does on
     its way out of a job; the `expected-` prefix is the name .gitignore admits for test fixtures:
 
@@ -38,7 +38,7 @@ CORPUS = os.path.join(HERE, 'corpora', 'sarif')
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 
 # tool -> (driver name, driver version, the seeded rule in lower case)
-TOOLS = {'checkov': ('Checkov', '3.3.30', 'ckv_aws_24'),
+TOOLS = {'checkov': ('Checkov', '3.4.3', 'ckv_aws_24'),
          'trivy': ('Trivy', '0.71.2', 'aws-0107')}
 
 

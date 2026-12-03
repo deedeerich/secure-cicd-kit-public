@@ -60,6 +60,9 @@ PY_CLEAN = 'print("ok")\n'
 PY_SEEDED = 'import os\n'                        # F401: imported but unused
 JS_CLEAN = "console.log('ok');\n"
 JS_SEEDED = "const unused = 1;\nconsole.log('ok');\n"   # no-unused-vars
+# A file the configured parser cannot read (Node 24 lane, 2026-12-02): ESLint reports a fatal
+# "Parsing error"; the step must NAME it as a VERSION_GAP (parse_gaps), never lint it as clean.
+JS_UNPARSEABLE = "const = = ;;\n"
 ESLINT_CONFIG = "module.exports = [{ rules: { 'no-unused-vars': 'error' } }];\n"
 PACKAGE_JSON = {'name': 'kit-lint-fixture', 'version': '0.0.0', 'private': True,
                 'devDependencies': {'eslint': '9.13.0'}}
@@ -209,6 +212,7 @@ def main():
             ('eslint_seeded_off', eslint_step, lambda r: js_fixture(r, JS_SEEDED), 'false', False),
             ('eslint_no_config', eslint_step,
              lambda r: js_fixture(r, JS_SEEDED, config=False), 'true', False),
+            ('eslint_unparseable', eslint_step, lambda r: js_fixture(r, JS_UNPARSEABLE), 'false', False),
         ]
         for name, s, build, enforce, must_hand in scenarios:
             ws = os.path.join(tmp, name)
@@ -232,6 +236,12 @@ def main():
                            % (name, handed))
             if not must_hand and handed:
                 bad.append('%s: findings_state=%r where nothing is enforced' % (name, handed))
+            gaps = emitted.get('parse_gaps', '')
+            if name == 'eslint_unparseable' and 'index.js' not in gaps:
+                bad.append('%s: parse_gaps=%r -- a file ESLint could not parse was not named as a '
+                           'VERSION_GAP' % (name, gaps))
+            if name.startswith('eslint') and name != 'eslint_unparseable' and gaps:
+                bad.append('%s: parse_gaps=%r on a file that parses' % (name, gaps))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

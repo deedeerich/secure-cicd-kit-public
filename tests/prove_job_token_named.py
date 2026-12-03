@@ -53,7 +53,7 @@ WHAT IT PROVES
         .neutral-export-watermark.json, its exporter's EXCLUDE_PATHS lists the file, and the
         watermark records neither shipping it nor including it), T3's consumer-path part and T6
         are SOURCE-ONLY by name, as prove_export_scope.py E9 is. A copy whose profile SENT it (the
-        consumer-am kit host, INCLUDE_PATH, 2026-11-03: its watermark lists the file) is CHECKED
+        a kit host's profile, INCLUDE_PATH, 2026-11-03: its watermark lists the file) is CHECKED
         like the source -- the shipped file passes, and an older work-side file left at that path
         instead fails, because it is not the kit's. Without the watermark, or when the exporter
         does not exclude the file, a missing file still fails. Proven on throwaway trees.
@@ -589,8 +589,8 @@ def t9(bash):
         got, out = run('copy with an older file')
         check(not got and 'SOURCE-ONLY ' + CPT in out,
               'T9 an exported copy holding an older work-side %s: still SOURCE-ONLY (not the kit\'s copy)' % CPT, got)
-        # A KIT HOST'S COPY WAS SENT THE FILE (consumer-am, INCLUDE_PATH): it is checked, not skipped.
-        io.open(wm, 'w').write(json.dumps({'source_commit': '0000000', 'profile': 'consumer-am',
+        # A KIT HOST'S COPY WAS SENT THE FILE (a kit host's profile, INCLUDE_PATH): it is checked, not skipped.
+        io.open(wm, 'w').write(json.dumps({'source_commit': '0000000', 'profile': 'kit-host',
                                            'files': {CPT: '0' * 64}, 'included_paths': [CPT]}) + '\n')
         if os.path.isfile(os.path.join(ROOT, CPT)):
             _sh.copy(os.path.join(ROOT, CPT), cpt)

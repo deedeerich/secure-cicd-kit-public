@@ -130,6 +130,15 @@ scan-only repository (`security.yml`), kit init does not write the policy caller
 do not add it, delete the `policy / Workflow policy` line from the ruleset below. A required check that never
 reports blocks every pull request. Add `cve / NVD CVE scan` for a critical service.
 
+**A repository that deploys nothing also requires its own aggregate check.** The `security / Security gate`
+job fails on `BLOCKED` and `EVIDENCE_UNTRUSTED` only: it **passes** `DECISION_REQUIRED` and every advisory
+(`PROCEED_WITH_ADVISORY`), because in a deploying repository the deploy refuses them
+([POLICY_REGISTER.md](POLICY_REGISTER.md), "What the gate emits"). A scan-only repository has no deploy, so
+`security / Security gate` alone lets a walk-level `DECISION_REQUIRED` merge. Add the single aggregate job that
+fails unless every job succeeded and `routing_result` lets the change proceed
+([CONSUMER_AGGREGATE.md](CONSUMER_AGGREGATE.md), `docs/adoption/CONSUMER_AGGREGATE.md`), and add its check name
+to `required_status_checks` below, after its first green run. (Workbench adoption K3, 2026-12-02.)
+
 Before you apply the ruleset, compare each `context` with the check names on your repository's last pull
 request (`gh pr checks <number>`). Every one must be there and green.
 
@@ -163,6 +172,55 @@ request (`gh pr checks <number>`). Every one must be there and green.
 
 With `require_code_owner_review` true, a Dependabot PR touching an owned manifest waits for its owner
 even when the triage armed auto-merge. That is the recommended default (`AUTOMERGE_RISKS_AND_ROLLOUT.md`).
+
+## 3b. A single-developer application repository (solo)
+
+The one ruleset for an application repository with **one developer** (workbench adoption K12, 2026-12-02). It is
+the solo profile of `developer-safety/branch-protection/PROFILES.md` written as a ruleset, and it requires
+**exactly the same status checks as section 3**: a solo repository is gated on the same checks as any other
+application repository; only the approval differs. Everything section 3 says about those checks applies here
+too: copy `templates/policy.yml` for `policy / Workflow policy` in a scan-only repository (kit init does not
+write it), and a repository that deploys nothing adds its aggregate check
+([CONSUMER_AGGREGATE.md](CONSUMER_AGGREGATE.md)), because the gate job passes `DECISION_REQUIRED`.
+
+**Approvals 0** because GitHub never lets an author approve their own pull request, so one developer could
+never merge. The solo profile's **compensating controls** are required instead (PROFILES.md: a completed PR
+body, an independent review pass recorded in the pull request, deferred human review for invariant-adjacent
+changes, and self-merge disclosed). Signed commits and linear history stay on, as in the solo profile. When a
+second developer joins, move to section 3 (one approval, code owners).
+
+```json
+{
+  "name": "main: application (solo)",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+  "bypass_actors": [],
+  "rules": [
+    {"type": "deletion"},
+    {"type": "non_fast_forward"},
+    {"type": "required_linear_history"},
+    {"type": "required_signatures"},
+    {"type": "pull_request", "parameters": {
+      "required_approving_review_count": 0,
+      "dismiss_stale_reviews_on_push": true,
+      "require_code_owner_review": false,
+      "require_last_push_approval": false,
+      "required_review_thread_resolution": true,
+      "allowed_merge_methods": ["squash"]}},
+    {"type": "required_status_checks", "parameters": {
+      "strict_required_status_checks_policy": true,
+      "do_not_enforce_on_create": false,
+      "required_status_checks": [
+        {"context": "security / Security gate"},
+        {"context": "policy / Workflow policy"},
+        {"context": "dependabot-config / Dependabot configuration matches the manifests"}]}}
+  ]
+}
+```
+
+`developer-safety/branch-protection/solo.json` (the classic branch-protection form) requires the same three
+checks; `tests/prove_adoption_guides.py` B5 holds the two to section 3.
 
 ## 3a. A long-lived `dev` branch: the checks, never an approval (KDEC-073, owner 2026-11-18)
 

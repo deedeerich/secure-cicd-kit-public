@@ -127,6 +127,8 @@ CAPABILITY_REGISTRY: dict[str, list[str]] = {
     "action:feed-mirror-refresh": ["feed-mirror", "feed-mirror-live"],
     "action:feed-mirror": ["feed-mirror"],
     "workflow-policy-check.yml": ["workflow-policy"],
+    # K3/K4/K14 (KDEC-078 PROPOSED, 2026-12-02): the scan-only consumer aggregate.
+    "action:consumer-verdict": ["consumer-verdict"],
     # `authorization-boundary-isolation` SPLIT OUT 2026-09-22, when the probe was rewritten from
     # an authentication check into a boundary check. It is NOT azure-oidc-auth at a finer grain:
     # that capability claims an identity can AUTHENTICATE, and three identities that all hold
@@ -646,6 +648,9 @@ VALIDATION_REGISTRY: dict[str, dict] = {
     "rollback-sequence": {"probe": "tests/prove_rollback_sequence.py", "state": "observed",
                           "level": "tool"},
     "deployed-scan": {"probe": "tests/prove_promotion.py", "state": "observed", "level": "tool"},
+    # Proven locally on toJSON(needs)-shaped input with two mutants caught; a hosted consumer run is
+    # the workbench's adoption of it (KDEC-078 M2).
+    "consumer-verdict": {"probe": "tests/prove_consumer_verdict.py", "state": "observed", "level": "workflow"},
     # OBSERVED 2026-10-27, locally (lane L-MIRROR): tests/prove_feed_mirror.py M1..M14. Level `tool`:
     # no storage account, private endpoint or runner has been involved.
     "feed-mirror": {"probe": "tests/prove_feed_mirror.py", "state": "observed", "level": "tool"},

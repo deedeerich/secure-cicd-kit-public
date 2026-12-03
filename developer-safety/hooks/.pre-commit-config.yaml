@@ -1,26 +1,39 @@
 # Baseline pre-commit config — early feedback, NOT enforcement.
 # Hooks can be bypassed with --no-verify. CI is the authoritative gate.
 # Install:  pip install pre-commit && pre-commit install && pre-commit install --hook-type pre-push
+#
+# Every hook repository is pinned by full commit SHA with its release in a trailing comment (a tag can
+# move; a SHA cannot). Tools the kit also runs in CI carry the SAME release CI runs (.github/tool-pins.json;
+# tests/check_tool_pins_single_version.py V7). Hooks that need a language toolchain name the files they
+# read (types / files), so a repository without that stack skips them instead of failing every push
+# (tests/prove_precommit_config.py). Copy the kit's gitleaks config beside this file first:
+#   cp <kit>/developer-safety/hooks/gitleaks-azure.toml .gitleaks.toml
 
 repos:
   # ---- Secrets: the one class where the cost of a miss is unrecoverable ------
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.21.2
+    rev: 43fae355e6fe4d99d2a7b240a224b85e2903aeb4  # v8.21.2
     hooks:
       - id: gitleaks
-        # Azure/Entra credential classes are NOT covered by the default ruleset alone.
-        args: ["--config", "developer-safety/hooks/gitleaks-azure.toml"]
+        # Azure/Entra credential classes are NOT covered by the default ruleset alone. .gitleaks.toml is
+        # the kit's developer-safety/hooks/gitleaks-azure.toml, copied to your repository root -- the
+        # same rules the kit's CI secret scan enforces.
+        args: ["--config", ".gitleaks.toml"]
 
   - repo: https://github.com/Yelp/detect-secrets
-    rev: v1.5.0
+    rev: 01886c8a910c64595c47f186ca1ffc0b77fa5458  # v1.5.0
     hooks:
       - id: detect-secrets
-        args: ["--baseline", ".secrets.baseline"]
+        # NO committed .secrets.baseline (workbench K7, 2026-12-02): the kit's enforcing CI gitleaks
+        # reports every `hashed_secret` line of a detect-secrets baseline as generic-api-key, so a
+        # committed baseline blocks the kit's own gate. Without a baseline the hook flags every
+        # potential secret in the files you commit. A false positive: mark that line with an inline
+        # `# pragma: allowlist secret` comment (reviewed in the pull request like any other line).
         exclude: package-lock.json|yarn.lock|poetry.lock
 
   # ---- Sensitive file classes and accidents ---------------------------------
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: cef0300fd0fc4d2a87a85fa2093c6b283ea36f4b  # v5.0.0
     hooks:
       - id: detect-private-key
       - id: detect-aws-credentials
@@ -45,31 +58,39 @@ repos:
 
   # ---- Language linting (cheap only; heavy analysis belongs in CI) ----------
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.7.4
+    rev: cafecb2f683a620516412e109877570ca7648cbd  # v0.7.4
     hooks:
       - id: ruff
         args: ["--fix"]
+        types_or: [python, pyi]
       - id: ruff-format
+        types_or: [python, pyi]
 
   - repo: https://github.com/koalaman/shellcheck-precommit
-    rev: v0.10.0
+    rev: 99470f5e12208ff0fb17ab81c3c494f7620a1d8d  # v0.11.0
     hooks:
       - id: shellcheck
+        types: [shell]
 
   # ---- IaC ------------------------------------------------------------------
   - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.96.2
+    rev: e0322737dccad136b751416f9e45d9980fe18435  # v1.96.2
     hooks:
       - id: terraform_fmt
+        files: \.tf(vars)?$
       - id: terraform_validate
+        files: \.tf(vars)?$
 
   # ---- Workflow syntax ------------------------------------------------------
   - repo: https://github.com/rhysd/actionlint
-    rev: v1.7.4
+    rev: 914e7df21a07ef503a81201c76d2b11c789d3fca  # v1.7.12
     hooks:
       - id: actionlint
 
   # ---- Pre-push: broader, slower ---------------------------------------------
+  # Python repositories only: `types: [python]` skips it where no Python file changed (a Node
+  # repository has none). Add your own stack's fast tests the same way (e.g. `npm test` with
+  # `types_or: [javascript, ts]`).
   - repo: local
     hooks:
       - id: pytest-fast
@@ -77,5 +98,6 @@ repos:
         entry: pytest -q -m "not slow"
         language: system
         pass_filenames: false
+        types: [python]
         stages: [pre-push]
         verbose: true

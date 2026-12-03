@@ -57,6 +57,10 @@ updates:
     # requires the branch to be up to date with main ("strict"); a PR merely BEHIND main is not a
     # conflict, so the triage or a human comments `@dependabot rebase` (DEPENDABOT_TRIAGE.md 3).
     rebase-strategy: auto
+    # K15 (2026-12-02): a new release waits 7 days (scripts/dependabot_config.py COOLDOWN_MIN;
+    # no SemVer keys for this ecosystem). Security updates are not delayed.
+    cooldown:
+      default-days: 7
     labels: [dependencies, github-actions]
     commit-message:
       prefix: "deps(actions)"
@@ -73,6 +77,10 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     rebase-strategy: auto
+    # K15 (2026-12-02): a new release waits 7 days (scripts/dependabot_config.py COOLDOWN_MIN;
+    # no SemVer keys for this ecosystem). Security updates are not delayed.
+    cooldown:
+      default-days: 7
     labels: [dependencies, terraform]
     commit-message:
       prefix: "deps(terraform)"
@@ -93,6 +101,10 @@ updates:
       interval: weekly
     open-pull-requests-limit: 3
     rebase-strategy: auto
+    # K15 (2026-12-02): a new release waits 7 days (scripts/dependabot_config.py COOLDOWN_MIN;
+    # no SemVer keys for this ecosystem). Security updates are not delayed.
+    cooldown:
+      default-days: 7
     labels: [dependencies, docker]
     commit-message:
       prefix: "deps(docker)"

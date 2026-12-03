@@ -1,0 +1,49 @@
+{
+  "control": {
+    "detail": "named as not parsed: fatal: Parsing error: Unexpected token =",
+    "state": "PARSE_ERROR"
+  },
+  "corpus": "tests/corpora/node_corpus.py",
+  "families": [
+    {
+      "detail": "named as not parsed: fatal: Parsing error: Unexpected token .",
+      "family": "ES2020",
+      "state": "PARSE_ERROR"
+    },
+    {
+      "detail": "named as not parsed: fatal: Parsing error: Unexpected token ?",
+      "family": "ES2021",
+      "state": "PARSE_ERROR"
+    },
+    {
+      "detail": "named as not parsed: fatal: Parsing error: Unexpected character '#'",
+      "family": "ES2022",
+      "state": "PARSE_ERROR"
+    },
+    {
+      "detail": "seed reported, no error",
+      "family": "ES2023",
+      "state": "READ"
+    },
+    {
+      "detail": "named as not parsed: fatal: Parsing error: Invalid regular expression flag",
+      "family": "ES2024",
+      "state": "PARSE_ERROR"
+    },
+    {
+      "detail": "named as not parsed: fatal: Parsing error: Unexpected token with",
+      "family": "ES2025",
+      "state": "PARSE_ERROR"
+    },
+    {
+      "detail": "named as not parsed: fatal: Parsing error: Unexpected token r",
+      "family": "ERM",
+      "state": "PARSE_ERROR"
+    }
+  ],
+  "measured_on": "2026-12-02",
+  "never_silent": true,
+  "tool": "eslint",
+  "tool_version": "9.39.5",
+  "where": "locally, eslint 9.39.5 (npm, --ignore-scripts) on Node 24.17.0, Windows"
+}

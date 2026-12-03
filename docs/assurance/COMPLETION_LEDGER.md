@@ -302,7 +302,7 @@ The stage register (`tests/check_stage_phase.py`) is itself stale and is not run
 | AX-REVAL revalidation contract | AX 157–165 | the NVD reusable takes `sbom_path` / `image_ref`; contract fields and schedule not built | — | NOT BUILT (with PROV V3) (see §6A: superseded by KDEC-029 item 8 (INFERRED), re-trace owed) | P-06 | M | READ |
 | L82 SHA pinning | POLICY R2; PINNING; SSM gate 2 | **1 of about 171 remote `uses:` references is pinned by a 40-character SHA** (coordinator count: `grep` over `.github` and `templates`). The audits counted 0 of 149–150 under narrower definitions. Self-test dogfood runs `require_sha_pinning: false`, `soft_fail: true`, **attributed weakening expiring 2026-10-31** (self-test.yml:1569–1580). The template pins the kit `@v1` (TPL:26…189) while `templates/security.yml` pins a SHA | `check_action_pins` (P1–P5, `--online` in self-test); `prove_workflow_policy_rules` TREE + DOGFOOD | DONE-PROVEN-LOCAL | **Lane L-H, 2026-10-22:** 161 of 161 remote `uses:` (workflows, job-level calls, composites) pinned to the commit SHA their tag named, `# vX.Y.Z` exact release, resolved and peeled through the GitHub API; templates keep the fail-closed `YOUR_ORG`/forty-zero placeholder; dogfood flipped to `require_sha_pinning: true`, `soft_fail: false`, weakening record removed (O-23); Dependabot reads `/.github/actions/*`. Follow-up: the overlay's 5 refs pinned the same way (checked; Dependabot deliberately not pointed at overlays); `pin-actions.sh` writes the exact release and exempts no owner by default (`prove_pin_actions_names_release`). Owed: a hosted self-test on the pinned tree | M | VERIFIED |
 | L83 policy gate R1–R9 | POLICY | Job-level `uses:` and container/service images unchecked (`workflow-policy-check.yml:227–242`); R9 excludes `inputs.*` (175–180); zero files exits 0; no seeded fixtures per rule | dogfood only | PARTIAL | Extend the rules; seeded fixtures | S-M | VERIFIED |
-| AMC C-1, C-2 | ASSURANCE_MODEL_CANDIDATES | candidates; nothing built | — | NOT BUILT (deferred by design: AMC header; `toolchain-terraform` held to 2026-12-31) (see §6A: neutral-kit candidates, not work items; owner decision owed) | Terraform assurance model specified | L | VERIFIED |
+| ASSURANCE-MODEL C-1, C-2 | ASSURANCE_MODEL_CANDIDATES | candidates; nothing built | — | NOT BUILT (deferred by design: ASSURANCE_MODEL_CANDIDATES header; `toolchain-terraform` held to 2026-12-31) (see §6A: neutral-kit candidates, not work items; owner decision owed) | Terraform assurance model specified | L | VERIFIED |
 
 ### 2D · Decomposition, topology, self-assurance
 
@@ -663,7 +663,7 @@ reconciliation of 2026-11-11, outside this repository).
 | KREQ-688 | V3 revalidation of the running digest (P-03 / L90) | SUPERSEDED (INFERRED) as KREQ-613, same re-trace | KDEC-029 item 8 |
 | KREQ-693 | record KDEC-015 and say "per tool" (K-02, O-02) | CLOSED: KDEC-015 is recorded; the handoff contract's identity section now says "per tool" (2026-11-13) | `docs/architecture/LZ_KIT_HANDOFF_CONTRACT.md` |
 
-### Correction: KREQ-616 (row AMC C-1, C-2)
+### Correction: KREQ-616 (row ASSURANCE-MODEL C-1, C-2)
 
 The requirements trace called C-1 (drift catcher) and C-2 (risk-tiered assurance) employer overlay items belonging to
 the work copy. That is wrong: they are **neutral-kit design candidates** in

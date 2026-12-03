@@ -28,6 +28,11 @@ seeded consumer fixtures, whose versions are deliberate vulnerable seeds)
         (an overlay is not the neutral core; its pins are held only to one version each).
     V6  The registry itself: every tool has a version; every digest is 64 hex; an exception names
         files and a reason, and is used.
+    V7  A pre-commit config (any file named .pre-commit-config.yaml; workbench adoption K6, 2026-12-02):
+        every remote hook repo's `rev:` is a full 40-hex commit SHA with its release as a trailing
+        `# vX.Y.Z` comment (a tag can move, a SHA cannot), and a hook repo that installs a registered
+        tool (its own repo, or a wrapper in PRECOMMIT_WRAPPERS) carries the registered version. The
+        hook repo and its rev sit on different lines, which V1 (one line at a time) cannot see.
 
     An EXCEPTION is a second version something else requires (mobsfscan 1.0.1 pins semgrep 1.172.0),
     scoped to the files it names. Anywhere else it is a V1.
@@ -53,7 +58,9 @@ HEX64 = re.compile(r'(?<![0-9a-f])([0-9a-f]{64})(?![0-9a-f])')
 RELEASE = re.compile(r'github\.com/([\w.-]+/[\w.-]+)/releases/download/([^/\s"\']+)/')
 IMAGE = re.compile(r'([a-z0-9][\w.-]*(?:/[\w.-]+)*)(?::([\w.-]+))?@sha256:([0-9a-f]{64})')
 # Where the kit installs and runs tools: every version written near a tool's name there is a pin.
-PIN_SURFACES = ('.github/', 'templates/', 'wiring/', 'tools/', 'overlays/')
+# developer-safety/ added 2026-12-02 (workbench K6): the pre-commit config pinned actionlint 1.7.4 while every
+# other surface ran 1.7.12, and no rule read it.
+PIN_SURFACES = ('.github/', 'templates/', 'wiring/', 'tools/', 'overlays/', 'developer-safety/')
 # Everywhere else (scripts, tests, root data files) tools are named in prose and in fixture data
 # (a SARIF driver version, a rule-family upgrade from 1.45.0 to 1.92.1) that are not pins; there a
 # version is read only when it is written AS a pin: an asset name, a pip/npm pin, a tool-named
@@ -65,6 +72,10 @@ SELF_REL = 'tests/check_tool_pins_single_version.py'   # the rule: its mutants n
 # copy's watermark lists tests/prove_trivy_*.py, scripts/sbom_licenses.py, ...). Found on the first
 # neutral export of this check (2026-11-07): 50 V3s, every one a file digest beside a file name.
 RECORD_FILES = ('.neutral-export-watermark.json',)
+# pre-commit hook repos that install a registered tool without being that tool's own repository.
+PRECOMMIT_WRAPPERS = {'koalaman/shellcheck-precommit': 'shellcheck', 'yelp/detect-secrets': 'detect-secrets'}
+PRECOMMIT_REPO = re.compile(r'^\s*-\s*repo:\s*(\S+)\s*$')
+PRECOMMIT_REV = re.compile(r'''^\s*rev:\s*['"]?([^\s'"#]+)['"]?\s*(?:#\s*(\S+))?\s*$''')
 WINDOW = 50       # characters after a tool's name in which its version is read (V1)
 HASH_CONTEXT = 4  # lines above a digest in which its tool is named (V3)
 
@@ -262,10 +273,48 @@ def input_default(lines, name):
     return None
 
 
+def scan_precommit(rel, text, ix):
+    """V7: -> [violation] for one pre-commit config."""
+    bad, lines = [], text.splitlines()
+    for i, line in enumerate(lines):
+        m = PRECOMMIT_REPO.match(line)
+        if not m or m.group(1) in ('local', 'meta'):
+            continue
+        url = m.group(1)
+        slug = re.sub(r'^https?://github\.com/', '', url).rstrip('/').lower()
+        slug = slug[:-4] if slug.endswith('.git') else slug
+        rev = None
+        for k in range(i + 1, min(i + 4, len(lines))):
+            r = PRECOMMIT_REV.match(lines[k])
+            if r:
+                rev = (k, r.group(1), r.group(2))
+                break
+        where = '%s:%d' % (rel, i + 1)
+        if rev is None:
+            bad.append('V7 %s: hook repo %s has no rev' % (where, url))
+            continue
+        k, value, comment = rev
+        if not re.fullmatch(r'[0-9a-f]{40}', value):
+            bad.append('V7 %s:%d: hook repo %s is pinned by %r, not a 40-hex commit SHA (a tag can move)'
+                       % (rel, k + 1, url, value))
+        ver = SEMVER.fullmatch(comment or '')
+        if not ver:
+            bad.append('V7 %s:%d: hook repo %s has no `# vX.Y.Z` release comment beside its SHA' % (rel, k + 1, url))
+            continue
+        tool = ix.by_repo.get(slug) or PRECOMMIT_WRAPPERS.get(slug)
+        if tool and tool in ix.tools and not ix.allowed(tool, ver.group(1), rel, lines[k]):
+            bad.append('V7 %s:%d: hook repo %s installs %s %s, the registry pins %s'
+                       % (rel, k + 1, url, tool, ver.group(1), ix.tools[tool]['version']))
+    return bad
+
+
 def scan(files, reg):
     """-> [violation]. `files` is {rel: text}."""
     ix = Index(reg)
     bad = []
+    for rel in sorted(files):
+        if rel.split('/')[-1] == '.pre-commit-config.yaml':
+            bad += scan_precommit(rel, files[rel], ix)
     seen_unregistered = {}   # repo or image -> {version/digest: [where]}
     for rel in sorted(files):
         lines = files[rel].splitlines()
@@ -385,6 +434,9 @@ GOOD = {
                                 '          SHA: ${{ matrix.sha256 }}\n'
                                 '        run: curl -sSfLO "https://github.com/example/kitfake/releases/download/v${V}/k"\n'),
     't.py': "assert pins.get('kitfake') == '1.2.3'\n",
+    'hooks/.pre-commit-config.yaml': ('repos:\n  - repo: https://github.com/example/kitfake\n'
+                                      '    rev: ' + 'e' * 40 + '  # v1.2.3\n    hooks:\n      - id: kitfake\n'
+                                      '  - repo: local\n    hooks:\n      - id: x\n'),
 }
 MUTANTS = [
     ('M1 an asset name of another release', '.github/workflows/a.yml', 'kitfake_${v}_linux', 'kitfake_1.2.4_linux', 'V1'),
@@ -399,6 +451,9 @@ MUTANTS = [
     ('M10 a tag nobody can read', '.github/workflows/a.yml', 'v=1.2.3; ', '', 'V2'),
     ('M13 a matrix leg of another release', '.github/workflows/m.yml', 'version: "1.2.3"', 'version: "1.2.4"', 'V2'),
     ("M14 a matrix leg's digest", '.github/workflows/m.yml', 'sha256: "' + 'a' * 64, 'sha256: "' + 'a' * 63 + 'd', 'V3'),
+    ('M15 a pre-commit hook of another release', 'hooks/.pre-commit-config.yaml', '# v1.2.3', '# v1.2.4', 'V7'),
+    ('M16 a pre-commit hook pinned by tag', 'hooks/.pre-commit-config.yaml', 'e' * 40 + '  # v1.2.3', 'v1.2.3', 'V7'),
+    ('M17 a pre-commit hook SHA with no release comment', 'hooks/.pre-commit-config.yaml', '  # v1.2.3', '', 'V7'),
 ]
 
 

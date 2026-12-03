@@ -46,8 +46,14 @@ Do this first, before wiring the workflows.
 
    `tests/prove_baseline_gitignore.py` proves each pattern with `git check-ignore`. A repository
    that must commit a token-free `.npmrc` negates it locally (`!.npmrc`) after review.
-2. **Install the pre-commit hook:** copy `developer-safety/hooks/.pre-commit-config.yaml`, then
-   run `pre-commit install`. The hook is feedback, not evidence: `--no-verify` skips it.
+2. **Install the pre-commit hook:** copy `developer-safety/hooks/.pre-commit-config.yaml` to your
+   repository root, and copy the kit's `developer-safety/hooks/gitleaks-azure.toml` to
+   `.gitleaks.toml` beside it (the gitleaks hook reads `--config .gitleaks.toml`; the kit-relative
+   path does not exist in your repository). Then run `pre-commit install`. The hook is feedback, not
+   evidence: `--no-verify` skips it. **Do not commit a `.secrets.baseline`**: the kit's CI gitleaks
+   (gate 3) reports every `hashed_secret` line of a detect-secrets baseline as `generic-api-key`, so a
+   committed baseline blocks your own gate; the detect-secrets hook runs without one
+   (`developer-safety/README.md`).
 3. **Apply the push ruleset** (needs repository administration):
    `bash developer-safety/branch-protection/apply-push-ruleset.sh <owner>/<repo>`. On a
    `<tenant>.ghe.com` estate, add `--host <tenant>.ghe.com`. The token goes only to that host
@@ -174,6 +180,14 @@ proof needs a repository in an organisation, such as a free test organisation, o
 organisation's test repository.
 
 ## Scanning long-lived branches
+
+**`scan_git_history: true` scans every branch on `origin`, not only the one under review.** The secret scan then
+checks out with `fetch-depth: 0` (all branches and tags) and gitleaks walks every one of those refs. A secret, or a
+committed test seed, on any branch pushed to `origin` (merged or not, yours or another lane's) is found on every
+run and blocks every pull request until it is removed from that branch's history, the branch is deleted, or the
+one finding is registered as a ticketed secret exception (`POLICY_REGISTER.md`). Generate test seeds at runtime
+rather than committing them. Without history scanning the tree is scanned, so such a seed blocks only the pull
+request that would merge it (workbench adoption K10, 2026-12-02).
 
 `templates/security.yml` triggers on pushes and PRs to `main`. A secret pushed to `dev` or a
 release branch is scanned only when a PR from it targets `main`. **Recommended:** add every

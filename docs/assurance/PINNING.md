@@ -27,19 +27,19 @@ runs at baseline with no weakening record. It was removed, not re-dated.
 | `actions/cache` (`save`, `restore`) | `55cc8345863c7cc4c66a329aec7e433d2d1c52a9` | v6.1.0 |
 | `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | v7.0.1 |
 | `actions/download-artifact` | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | v8.0.2 |
-| `actions/setup-dotnet` | `a98b56852c35b8e3190ac28c8c2271da59106c68` | v6.0.0 |
+| `actions/setup-dotnet` | `0f4a354dd5547a28c70b7853dbd95d5b67886e73` | v6.1.0 |
 | `actions/setup-go` | `b7ad1dad31e06c5925ef5d2fc7ad053ef454303e` | v7.0.0 |
-| `actions/setup-java` | `b6effb05e454b25005698d916606bdc6ffcbf961` | v5.7.0 (release branch) |
+| `actions/setup-java` | `b843ebf9b913146b38da2eaa7aeddf76074ae1ad` | v6.1.0 |
 | `actions/setup-node` | `949feb2413d6458794dcd2491c4babbbce0c15c1` | v7.1.0 |
 | `actions/setup-python` | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` | v7.1.0 |
 | `actions/upload-artifact` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | v7.0.2 |
 | `aquasecurity/trivy-action` | `ed142fd0673e97e23eac54620cfb913e5ce36c25` | v0.36.0 |
 | `azure/login` | `a641126d1b8aa4d1fa005f4f92df94a3a4c4c906` | v3.1.0 (release branch) |
-| `bridgecrewio/checkov-action` | `c3e106d5f8f4253a6de5110efb41a080f83db294` | v12.3135.0 |
+| `bridgecrewio/checkov-action` | `45edc9d8856b664db2ec251f5f8632361f0a67aa` | v12.3139.0 |
 | `docker/build-push-action` | `c3c9e263c25d99ce0380d002d59b67737d91b0dc` | v7.4.0 |
 | `docker/setup-buildx-action` | `f87e5991a6d7451dcb8d9637bfbc97413f497069` | v4.4.1 |
 | `dorny/paths-filter` | `ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d` | v4.0.3 |
-| `github/codeql-action` (`init`, `autobuild`, `analyze`, `upload-sarif`) | `9b3254085494b55a0f7c4c2b3d2d52cc712ce370` | v4.39.1 |
+| `github/codeql-action` (`init`, `autobuild`, `analyze`, `upload-sarif`) | `1fc58d04a4d4374f921bdac573c3811c240f9c26` | v4.39.2 |
 | `hashicorp/setup-terraform` | `dfe3c3f87815947d99a8997f908cb6525fc44e9e` | v4.0.1 |
 | `SonarSource/sonarqube-scan-action` (overlay only) | `fd88b7d7ccbaefd23d8f36f73b59db7a3d246602` | v6.0.0 |
 | `zaproxy/action-baseline` (overlay only) | `7c4deb10e6261301961c86d65d54a516394f9aed` | v0.14.0 |
@@ -141,4 +141,7 @@ exists to remove.
 `trusted_orgs` exists because pinning every `actions/checkout` in a large estate is friction with a
 poor return — those repositories are GitHub-operated and heavily watched. That is a *risk
 acceptance*, and it should be recorded as one. Environments with a stricter threat model (sovereign,
-regulated, or air-gapped-adjacent) should set `trusted_orgs: ""` and pin everything.
+regulated, or air-gapped-adjacent) should set `trusted_orgs: ""` and pin everything. The gate's
+posture record reads an empty or narrower `trusted_orgs` as AT BASELINE (stricter, never a
+weakening); only an owner beyond the kit's list is a weakening that needs a reason and an authority
+(KDEC-082; `tests/prove_workflow_policy_rules.py` TRUSTED).

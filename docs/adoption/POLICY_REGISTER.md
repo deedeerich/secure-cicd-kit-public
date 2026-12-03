@@ -166,7 +166,7 @@ finding**:
 
 | field | rule (refused by name when broken — the exception is then never in force and the secret BLOCKS) |
 |---|---|
-| `finding` | the finding's fingerprint as the security report computes it (`fp`, 12 lowercase hex; the report prints it as "Legacy fingerprint" under each blocking finding, and the `secret_findings` report output lists them). Secret findings carry no durable identity by design, so this is the key; a scanner or rule change orphans it and the secret blocks again (fail-safe). Anything else — `secrets`, a scanner, a wildcard — is `SECRET_EXCEPTION_NOT_FINDING_SCOPED` |
+| `finding` | the finding's fingerprint as the security report computes it (`fp`, 12 lowercase hex; the report prints it as "Legacy fingerprint" under each blocking finding, the `secret_findings` report output lists EVERY secret-scan finding whatever its graded severity (gitleaks writes no SARIF level, so its findings grade MEDIUM; KDEC-081), and a blocked run's gate summary names each one not covered under "Secrets NOT excepted"). Secret findings carry no durable identity by design, so this is the key; a scanner or rule change orphans it and the secret blocks again (fail-safe). Anything else — `secrets`, a scanner, a wildcard — is `SECRET_EXCEPTION_NOT_FINDING_SCOPED` |
 | `ticket` | a work-item key `<PROJECT>-<digits>` (`scripts/ticket_reference.py`, KDEC-013), within `numbers.ticket_min_digits`..`ticket_max_digits` when the register sets them (the work overlay's range goes there). Missing or malformed: `SECRET_EXCEPTION_UNTICKETED` |
 | `explanation`, `approver` | why, and the named person who approved it. Missing: `SECRET_EXCEPTION_UNATTRIBUTED` |
 | `expires` | `YYYY-MM-DD`; unreadable is `SECRET_EXCEPTION_UNATTRIBUTED`, past is `SECRET_EXCEPTION_EXPIRED` (so is an expired entry decision). Silence never renews it |
@@ -179,11 +179,14 @@ force, one exception per finding, and the report's fingerprints account for exac
 a second secret, the same fingerprint twice, or a count the report cannot account for, and the run is
 `BLOCKED`. Excepted, the run routes `PROCEED_WITH_ADVISORY` with cause `SECRET_EXCEPTION_ATTRIBUTED`,
 `secret_gate` is `EXCEPTED` (never `PASS`), and each exception — fingerprint, ticket, approver, expiry,
-entry — is written to the gate summary and the run record (`secret_exceptions`); refused exceptions
-are listed in the summary with their refusal. An image secret and a known-malicious package are not
+entry — is written to the gate summary, one `- ACCEPTED secret <fp>` line each, and the run record
+(`secret_exceptions`); refused exceptions are listed in the summary with their refusal, and an
+exception in force that names no finding of the run is reported (`Secret exception matches no
+finding`): it excepts nothing, and never covers a finding it does not name. An image secret and a known-malicious package are not
 exceptable. `--validate` reports every refused exception. Proven locally:
-`tests/prove_gate_policy_enforcement.py` (`sx_*`), `tests/prove_gate_run_record.py`,
-`tests/prove_report_counts_findings.py`.
+`tests/prove_gate_policy_enforcement.py` (`sx_*`, and `da_*`: the real reporter over MEDIUM-graded
+secrets feeding the gate), `tests/prove_gate_run_record.py`, `tests/prove_report_counts_findings.py`
+(`secret_medium`, `secret_high`, `secret_mixed`, and a mutant).
 
 ## Exploited in the wild: a CVE on the CISA KEV catalog blocks at every rung
 

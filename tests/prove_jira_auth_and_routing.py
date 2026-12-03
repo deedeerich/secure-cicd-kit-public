@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Jira without a personal binding, and tickets routed to the right board. NO NETWORK.
 
-(KDEC-028, lane L-AM, owner 2026-10-23: "Jira auth without a personal binding" and "ticket routing to
+(KDEC-028, owner 2026-10-23: "Jira auth without a personal binding" and "ticket routing to
 different projects/boards" -- e.g. IaC and cloud findings to an Azure Security project, everything
 else to the IT Security board or the product's own.)
 

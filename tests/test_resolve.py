@@ -368,6 +368,50 @@ def version_checks(shell):
                 (rec.get("range") or {}).get("min") == "20.9.0"
                 and (rec.get("range") or {}).get("max") == "21", "rec=%s" % rec)
 
+    # ── MONOREPO (consumer adoption 2026-12-02, run 46971430521): a workspace package with
+    # no version file of its own read "-" and every scanner over it was VERSION_SUPPORT_
+    # UNDETERMINED, although the repository declares 24.17.0 at its root. A package INHERITS
+    # what the tools that run it would use: .nvmrc / .node-version from the nearest ancestor
+    # directory (nvm's own lookup), engines/volta from the root package.json whose
+    # `workspaces` (or pnpm-workspace.yaml) lists it, and the nearest ancestor tsconfig.json
+    # target. Inherited, and SAID to be inherited; a package outside every workspace inherits
+    # no engines from a package.json that does not govern it.
+    mono = {"package.json": '{"name":"r","private":true,"workspaces":["packages/*"],'
+                            '"engines":{"node":">=24.17.0"}}\n',
+            ".nvmrc": "24.17.0\n",
+            "tsconfig.json": '{"compilerOptions":{"target":"ES2023"}}\n',
+            "packages/a/package.json": '{"name":"a"}\n',
+            "packages/b/package.json": '{"name":"b"}\n', "packages/b/.nvmrc": "22.1.0\n"}
+    r = run_case(shell, mono, discover=nd)
+    a = one(r, **{"class": "node", "root": "packages/a"})
+    ok &= check("L19 M1 workspace package inherits the root .nvmrc (exact 24.17.0)",
+                a.get("version") == "24.17.0" and a.get("strength") == "exact"
+                and a.get("inherited_from") == "." and a.get("source") == ".nvmrc", "rec=%s" % a)
+    ok &= check("L19 M1 ...and the nearest ancestor tsconfig target as its syntax level",
+                a.get("syntax_level") == "ES2023", "rec=%s" % a)
+    b = one(r, **{"class": "node", "root": "packages/b"})
+    ok &= check("L19 M2 a package's own .nvmrc outranks the inherited one",
+                b.get("version") == "22.1.0" and not b.get("inherited_from"), "rec=%s" % b)
+    ok &= check("L19 M3 the summary says the version is inherited",
+                "inherited from ." in r["__summary__"], r["__summary__"][-900:])
+    r = run_case(shell, {"package.json": '{"name":"r","workspaces":{"packages":["libs/**"]},'
+                                         '"engines":{"node":">=24"}}\n',
+                         "libs/x/y/package.json": '{"name":"y"}\n',
+                         "tools/t/package.json": '{"name":"t"}\n'}, discover=nd)
+    y = one(r, **{"class": "node", "root": "libs/x/y"})
+    t = one(r, **{"class": "node", "root": "tools/t"})
+    ok &= check("L19 M4 a workspace member inherits the root engines (floor 24)",
+                y.get("strength") == "floor" and (y.get("range") or {}).get("min") == "24"
+                and y.get("inherited_from") == ".", "rec=%s" % y)
+    ok &= check("L19 M5 a package outside every workspace inherits no engines",
+                t.get("strength") == "none" and not t.get("inherited_from"), "rec=%s" % t)
+    r = run_case(shell, {"package.json": '{"name":"r","engines":{"node":">=24"}}\n',
+                         "pnpm-workspace.yaml": "packages:\n  - 'apps/*'\n",
+                         "apps/w/package.json": '{"name":"w"}\n'}, discover=nd)
+    w = one(r, **{"class": "node", "root": "apps/w"})
+    ok &= check("L19 M6 pnpm-workspace.yaml members inherit too",
+                w.get("strength") == "floor" and w.get("inherited_from") == ".", "rec=%s" % w)
+
     # ── go: the go directive is a language version and is mandatory ─────────────────────
     r = run_case(shell, {"go.mod": "module example.com/x\n\ngo 1.22\n\ntoolchain go1.22.3\n"},
                  discover={"go": "true"})
@@ -506,6 +550,36 @@ def capability_checks(shell):
                 "shipped=%s" % (None if shipped is None else sorted(shipped)))
     kitwide = [j for j, cls in (canon or {}).items() if not isinstance(cls, dict)]
     ok &= check("L20 no kit-wide range: every entry is (scanner, class)", not kitwide, kitwide)
+
+    # ── NODE 24 (consumer adoption 2026-12-02, run 46971430521): the Node rows are MEASURED by
+    # tests/corpora/node_corpus.py. A monorepo at .nvmrc 24.17.0 with a tsconfig target ES2023
+    # is read by CodeQL (ES2025, measured), by Semgrep through parse evidence (Node 24) and by
+    # ESLint as a property (unbounded; the job names any file it cannot parse) -- no VERSION_GAP.
+    nd = {"node": "true"}
+    wb = {"package.json": '{"name":"r","workspaces":["packages/*"],"engines":{"node":">=24.17.0"}}\n',
+          ".nvmrc": "24.17.0\n", "tsconfig.json": '{"compilerOptions":{"target":"ES2023"}}\n',
+          "packages/a/package.json": '{"name":"a"}\n', "packages/a/src/i.ts": "export {}\n"}
+    r = run_case(shell, wb, discover=nd, inputs={"node_version": "24"})
+    for root in (".", "packages/a"):
+        for job, tool in (("codeql", "codeql"), ("sast-semgrep", "semgrep"), ("code-quality", "eslint")):
+            st = cap_state(r, job, tool, **{"class": "node", "root": root})
+            ok &= check("L20 N24 %s %s/%s -> SCANNER_SUPPORTS" % (root, job, tool),
+                        st == "SCANNER_SUPPORTS", "rows=%s" % cap(r, job=job, **{"class": "node"}))
+    # A runtime with no syntax level: CodeQL is held to the Node line its every family was read
+    # through (runtime_max), never assumed; a line above the corpus is not claimed.
+    r = run_case(shell, {"package.json": '{"name":"x"}\n', ".nvmrc": "24.17.0\n"}, discover=nd)
+    ok &= check("L20 N24 runtime 24.17.0, no tsconfig -> codeql SCANNER_SUPPORTS (runtime_max)",
+                cap_state(r, "codeql", "codeql", **{"class": "node"}) == "SCANNER_SUPPORTS",
+                "rows=%s" % cap(r, job="codeql"))
+    r = run_case(shell, {"package.json": '{"name":"x"}\n', ".nvmrc": "26.1.0\n"}, discover=nd)
+    ok &= check("L20 N24 runtime 26.1.0 (above the corpus) -> codeql not SCANNER_SUPPORTS",
+                cap_state(r, "codeql", "codeql", **{"class": "node"}) not in (None, "SCANNER_SUPPORTS"),
+                "rows=%s" % cap(r, job="codeql"))
+    r = run_case(shell, {"package.json": '{"name":"x"}\n', ".nvmrc": "24\n",
+                         "tsconfig.json": '{"compilerOptions":{"target":"ESNext"}}\n'}, discover=nd)
+    ok &= check("L20 N24 tsconfig ESNext (a moving level) -> codeql UNDETERMINED, never assumed",
+                cap_state(r, "codeql", "codeql", **{"class": "node"}) == "VERSION_SUPPORT_UNDETERMINED",
+                "rows=%s" % cap(r, job="codeql"))
 
     # ── bandit's ceiling IS the runner interpreter. 3.13 under a 3.12 runner is a gap ──────
     r = run_case(shell, {".python-version": "3.13\n", "app/main.py": "x\n"}, discover=py,

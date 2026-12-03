@@ -78,6 +78,52 @@ ECOSYSTEMS = sorted(set(MANIFEST_NAMES.values()) | {e for _, e in SUFFIX_RULES} 
 GROUPED = {'npm', 'pip', 'gomod', 'maven', 'gradle', 'nuget', 'composer', 'bundler', 'cargo',
            'github-actions', 'mix', 'pub', 'swift'}
 CONFIG = '.github/dependabot.yml'
+# COOLDOWN (K15, 2026-12-02): a new release waits before Dependabot proposes it, so a compromised
+# release has time to be found and pulled before it lands (Semgrep dependabot-missing-cooldown).
+# Security updates are not delayed (Dependabot: cooldown applies to version updates only).
+# semver-*-days exist only where the ecosystem uses SemVer (Dependabot options reference, read
+# 2026-12-02); elsewhere default-days alone. Above crawl `check` requires at least these values;
+# `generate` keeps a consumer's stricter ones.
+COOLDOWN_MIN = {'default-days': 7, 'semver-major-days': 14, 'semver-minor-days': 7, 'semver-patch-days': 7}
+NO_SEMVER = {'docker', 'docker-compose', 'github-actions', 'terraform', 'devcontainers', 'gitsubmodule',
+             'pre-commit', 'opentofu', 'bazel', 'nix', 'vcpkg'}
+SETTINGS = '.kit/settings.json'
+
+
+def cooldown_keys(eco):
+    return ['default-days'] if eco in NO_SEMVER else list(COOLDOWN_MIN)
+
+
+def effective_cooldown(eco, cd):
+    """-> {key: days} as Dependabot applies it: a missing semver key falls back to default-days, and a
+    missing default-days is Dependabot's own 3."""
+    cd = cd if isinstance(cd, dict) else {}
+    base = cd.get('default-days', 3)
+    return {k: (cd.get(k, base) if k != 'default-days' else base) for k in cooldown_keys(eco)}
+
+
+def adoption_level(root):
+    """-> 'crawl' | 'walk' | 'run' | None (no .kit/settings.json, or unreadable: treated as strict)."""
+    try:
+        with open(os.path.join(root, *SETTINGS.split('/')), encoding='utf-8') as fh:
+            return ((json.load(fh) or {}).get('adoption') or {}).get('level')
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def existing_cooldowns(root):
+    """-> {ecosystem: cooldown dict} from the current dependabot.yml, so generate keeps stricter values."""
+    try:
+        import yaml
+        with open(os.path.join(root, *CONFIG.split('/')), encoding='utf-8') as fh:
+            doc = yaml.safe_load(fh) or {}
+    except Exception:  # noqa: BLE001 -- no file, no PyYAML or bad YAML: nothing to keep
+        return {}
+    out = {}
+    for u in doc.get('updates') or []:
+        if isinstance(u, dict) and isinstance(u.get('cooldown'), dict) and u.get('open-pull-requests-limit') != 0:
+            out.setdefault(u.get('package-ecosystem'), u['cooldown'])
+    return out
 KIT_GENERATE = 'python3 scripts/dependabot_config.py generate --write'
 
 
@@ -164,6 +210,7 @@ def generate(root, extra=(), interval='weekly', also=()):
     """`also`: manifests about to exist that are not on disk yet (kit init adds .github/workflows/)."""
     found = discover(root, extra)
     by = _dirs_by_eco(found['manifests'] + list(also))
+    keep = existing_cooldowns(root)
     held = _dirs_by_eco(found['held'])
     fixture_globs = sorted({'/'.join(h['directory'].strip('/').split('/')[:_fixture_depth(h['directory'])]) + '/**'
                             for h in found['held']})
@@ -193,6 +240,11 @@ def generate(root, extra=(), interval='weekly', also=()):
         lines.append('      interval: %s' % interval)
         lines.append('    open-pull-requests-limit: 5')
         lines.append('    rebase-strategy: auto')
+        lines.append('    cooldown:')
+        mine = keep.get(eco) or {}
+        for k in cooldown_keys(eco):
+            v = mine.get(k) if isinstance(mine.get(k), int) else None
+            lines.append('      %s: %d' % (k, max(COOLDOWN_MIN[k], v or 0)))
         lines.append('    labels: [dependencies]')
         lines.append('    commit-message:')
         lines.append('      prefix: "deps(%s)"' % eco)
@@ -298,6 +350,22 @@ def check(root, extra=(), config=CONFIG):
                                  'update job with dependency_file_not_found every run.' % (eco, d, eco),
                                  'fix': 'remove "%s" from that entry (the manifest moved or was deleted), or run `%s`.'
                                         % (d, KIT_GENERATE)})
+        if u.get('open-pull-requests-limit') != 0:
+            strict = adoption_level(root) != 'crawl'
+            cd = u.get('cooldown')
+            if not isinstance(cd, dict):
+                weak = ['no cooldown: a new release is proposed the moment it is published']
+            else:
+                eff = effective_cooldown(eco, cd)
+                weak = ['%s %s < %d' % (k, eff[k], COOLDOWN_MIN[k]) for k in eff if eff[k] < COOLDOWN_MIN[k]]
+            if weak:
+                item = {'what': 'the %s entry: %s (the kit minimum is %s).' % (
+                            eco, '; '.join(weak), ', '.join('%s %d' % (k, COOLDOWN_MIN[k]) for k in cooldown_keys(eco))),
+                        'fix': 'add or raise `cooldown:` on that entry (or run `%s`, which keeps stricter values).' % KIT_GENERATE}
+                if strict:
+                    problems.append(item)
+                else:
+                    warnings.append('cooldown at crawl: ' + item['what'])
         if u.get('open-pull-requests-limit') != 0 and u.get('rebase-strategy') not in (None, 'auto'):
             warnings.append('the %s entry sets rebase-strategy %r: a PR that conflicts with the default branch waits '
                             'for a person.' % (eco, u.get('rebase-strategy')))

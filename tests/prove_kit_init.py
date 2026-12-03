@@ -71,6 +71,16 @@ WHAT IT PROVES
         request, deploy environments still deploy from the default branch, the base is recorded in
         .kit/settings.json and a re-run keeps it         N18 --base with a branch the remote does not have ->
         KIT_INIT_PR_NOT_OPENED naming it, nothing written
+  CONSUMER ADOPTION 2026-12-02 (workbench findings K1, K2, K5)
+    P21 a level above crawl writes the repository policy register (.security/policy-registration.json): it
+        validates (scripts/policy_registration.py), resolves rung_effective = that level for a pull request
+        and a push, names the person who decided (--policy-authority, else the repository owner) and the
+        reviewers; crawl writes none (crawl is the default with no register); an unknown owner and no
+        --policy-authority writes none and the checklist says how to write it
+    P22 the checklist's adoption item matches the level: the crawl clock and "At crawl only secrets ..." only at
+        crawl; at walk/run it names the register as what sets the rung
+    P23 with placeholder teams the CODEOWNERS is NOT called a complete default (header, results, checklist), and
+        the checklist carries the open item to replace them; with real teams it stays the complete default
   MUTANTS (each must be killed)
     M1  a job granted more than its callee requests      -> verify() names least privilege
     M2  a deploy caller without deployments: write        -> check_caller_permissions and R1 refuse
@@ -972,6 +982,87 @@ def base_option(base):
           'P20 a deploy caller: the base joins pull_request only; push (which deploys) stays the default branch', on)
 
 
+def adoption_register(base):
+    """K1/K2/K5 (workbench adoption 2026-12-02): the level kit init records is the level the gate runs at."""
+    print('CONSUMER ADOPTION: the policy register, the level-true checklist, placeholder CODEOWNERS')
+    import policy_registration as PR
+    today = '2026-11-07'
+    for level in ('run', 'walk'):
+        d = make_repo(os.path.join(base, 'reg-' + level), 'regapp', FIXTURES['node'])
+        rc, res, out = run(d, '--dry-run', '--adoption-level', level)
+        p = os.path.join(d, '.security', 'policy-registration.json')
+        doc = json.load(io.open(p, encoding='utf-8')) if rc == 0 and os.path.exists(p) else None
+        check(doc is not None, 'P21 --adoption-level %s writes .security/policy-registration.json' % level, out[-300:])
+        if doc is None:
+            continue
+        probs = PR.validate(doc, PR.ORIGIN_REPOSITORY, today)
+        check(probs == [], 'P21 the %s register validates (policy_registration --validate)' % level, probs)
+        for ev in ('pull_request', 'push'):
+            r = PR.resolve(None, doc, 'acme/regapp', '', ev, {}, today)
+            check(r.get('state') == 'POLICY_RESOLVED' and r.get('rung_effective') == level,
+                  'P21 the %s register resolves rung_effective=%s on %s' % (level, level, ev),
+                  {k: r.get(k) for k in ('state', 'rung_effective', 'policy_source', 'why')})
+        pol = (doc.get('policies') or [{}])[0]
+        check(doc['sign_off']['by'] == 'acme' and pol['decision']['authority'] == 'acme' and
+              pol['decision'].get('environment_reviewers'),
+              'P21 the decision names the repository owner (no --policy-authority) and the environment reviewers', doc)
+        chk = io.open(os.path.join(d, '.kit', 'ADOPTION_CHECKLIST.md'), encoding='utf-8').read()
+        check('crawl clock' not in chk and 'At crawl only secrets' not in chk and
+              '.security/policy-registration.json' in chk and ('**%s**' % level) in chk,
+              'P22 the %s checklist names the register, not the crawl clock' % level,
+              chk[chk.find('adoption level'):][:600])
+        rc2, _r2, _o2 = run(d, '--dry-run', '--adoption-level', level)
+        check(rc2 == 0 and json.load(io.open(p, encoding='utf-8')) == doc, 'P21 a re-run keeps the register as written')
+    d = make_repo(os.path.join(base, 'reg-auth'), 'regapp', FIXTURES['node'])
+    rc, res, out = run(d, '--dry-run', '--adoption-level', 'run', '--policy-authority', 'Dana Example')
+    p = os.path.join(d, '.security', 'policy-registration.json')
+    doc = json.load(io.open(p, encoding='utf-8')) if rc == 0 and os.path.exists(p) else {}
+    check(doc.get('sign_off', {}).get('by') == 'Dana Example' and
+          doc['policies'][0]['decision']['authority'] == 'Dana Example',
+          'P21 --policy-authority names the person who decided', out[-300:])
+    d = make_repo(os.path.join(base, 'reg-crawl'), 'regapp', FIXTURES['node'])
+    rc, res, out = run(d, '--dry-run')
+    chk = io.open(os.path.join(d, '.kit', 'ADOPTION_CHECKLIST.md'), encoding='utf-8').read() if rc == 0 else ''
+    check(rc == 0 and not os.path.exists(os.path.join(d, '.security', 'policy-registration.json')) and
+          'crawl clock' in chk and 'At crawl only secrets' in chk,
+          'P21/P22 crawl: no register (crawl is the default), and the crawl clock is in the checklist', out[-300:])
+    d = make_repo(os.path.join(base, 'reg-noowner'), 'regapp', FIXTURES['node'], remote=None)
+    rc, res, out = run(d, '--dry-run', '--adoption-level', 'run')
+    chk = io.open(os.path.join(d, '.kit', 'ADOPTION_CHECKLIST.md'), encoding='utf-8').read() if rc == 0 else ''
+    check(rc == 0 and not os.path.exists(os.path.join(d, '.security', 'policy-registration.json')) and
+          '--policy-authority' in chk and 'NOT written' in chk,
+          'P21 an unknown owner and no --policy-authority: no register, and the checklist says how to write it',
+          out[-300:])
+    # P23 placeholder teams are not a complete default
+    d = make_repo(os.path.join(base, 'co-ph'), 'app', FIXTURES['node'])
+    rc, res, out = run(d, '--dry-run')
+    co = io.open(os.path.join(d, '.github', 'CODEOWNERS'), encoding='utf-8').read() if rc == 0 else ''
+    chk = io.open(os.path.join(d, '.kit', 'ADOPTION_CHECKLIST.md'), encoding='utf-8').read() if rc == 0 else ''
+    check(rc == 0 and '@YOUR_ORG/' in co and 'complete default' not in co and 'PLACEHOLDER' in co and
+          'complete default' not in chk and 'complete default' not in json.dumps(res.get('results', {})) and
+          'Name the real teams in CODEOWNERS' in chk,
+          'P23 placeholder teams: CODEOWNERS is a draft, not a complete default, and the checklist says replace them',
+          (co[:400], [ln for ln in chk.splitlines() if 'CODEOWNERS' in ln][:6],
+           res.get('results', {}).get('.github/CODEOWNERS')))
+    # P24 (K13, K3): a scan-only repository's checklist says to copy templates/policy.yml and to add the aggregate;
+    # a deploying repository's does not need them (its caller carries the policy job and its deploy refuses).
+    d = make_repo(os.path.join(base, 'scanonly'), 'app', FIXTURES['node'])
+    rc, res, out = run(d, '--dry-run')
+    chk = io.open(os.path.join(d, '.kit', 'ADOPTION_CHECKLIST.md'), encoding='utf-8').read() if rc == 0 else ''
+    check(rc == 0 and 'templates/policy.yml' in chk and 'CONSUMER_AGGREGATE.md' in chk and 'DECISION_REQUIRED' in chk,
+          'P24 scan-only: the checklist says to copy templates/policy.yml and to require the aggregate', out[-300:])
+    d = make_repo(os.path.join(base, 'deploying'), 'app', FIXTURES['container'])
+    rc, res, out = run(d, '--dry-run')
+    chk = io.open(os.path.join(d, '.kit', 'ADOPTION_CHECKLIST.md'), encoding='utf-8').read() if rc == 0 else ''
+    check(rc == 0 and 'templates/policy.yml' not in chk, 'P24 a deploying repository is not told to copy policy.yml',
+          out[-300:])
+    d = make_repo(os.path.join(base, 'co-real'), 'app', FIXTURES['node'])
+    rc, res, out = run(d, '--dry-run', '--appsec-team', '@acme/appsec', '--platform-team', '@acme/platform')
+    co = io.open(os.path.join(d, '.github', 'CODEOWNERS'), encoding='utf-8').read() if rc == 0 else ''
+    check(rc == 0 and co.startswith('# CODEOWNERS written by kit init as a complete default') and '@YOUR_ORG/' not in co,
+          'P23 real teams: the complete default', co[:200])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--actionlint', action='store_true', help='only P2: actionlint over the generated workflows')
@@ -996,6 +1087,7 @@ def main():
             overlay_mutants(base)
             codeowners_and_connectors(base)
             base_option(base)
+            adoption_register(base)
     finally:
         shutil.rmtree(base, ignore_errors=True)
     if FAILS:

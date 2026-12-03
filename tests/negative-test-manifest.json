@@ -2209,19 +2209,19 @@
   {
    "path": "tests/fixtures/deploy-probe/healthy-a/Dockerfile",
    "package": "busybox",
-   "version": "1.36.1",
+   "version": "1.38.0",
    "why": "live deploy acceptance fixture image, pinned by digest; not a vulnerability seed"
   },
   {
    "path": "tests/fixtures/deploy-probe/healthy-b/Dockerfile",
    "package": "busybox",
-   "version": "1.36.1",
+   "version": "1.38.0",
    "why": "live deploy acceptance fixture image, pinned by digest; not a vulnerability seed"
   },
   {
    "path": "tests/fixtures/deploy-probe/unhealthy/Dockerfile",
    "package": "busybox",
-   "version": "1.36.1",
+   "version": "1.38.0",
    "why": "live deploy acceptance fixture image, pinned by digest; not a vulnerability seed"
   }
  ]

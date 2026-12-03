@@ -37,6 +37,7 @@ import io
 import os
 import shutil
 import subprocess
+import re
 import sys
 import tempfile
 
@@ -159,6 +160,49 @@ def main():
         rc, out = cli(['check', '--root', d])
         check(rc == 1 and 'generate --write' in out and 'no .github/dependabot.yml' in out,
               'N3 manifests and no dependabot.yml: the fix is the one-command generate')
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+    # ---------------------------------------------------------------- K15 cooldown (2026-12-02)
+    # The workbench gate-fix lane: `check` ignored cooldown, `generate` never wrote one (a consumer
+    # re-running `generate --write` silently lost theirs), and the kit's own file had none (Semgrep's
+    # dependabot-missing-cooldown). generate writes 7/14/7/7 (default-days only where the ecosystem
+    # has no SemVer); above crawl `check` requires one at least that strict; generate keeps a
+    # consumer's stricter values.
+    d = make_repo({'package.json': '{}', 'Dockerfile': 'FROM busybox:1.36\n',
+                   '.github/workflows/ci.yml': 'on: push\njobs: {}\n',
+                   '.kit/settings.json': '{"adoption": {"level": "run"}}\n'})
+    try:
+        cli(['generate', '--root', d, '--write'])
+        gen = yaml.safe_load(io.open(os.path.join(d, '.github', 'dependabot.yml'), encoding='utf-8'))
+        cd = {u['package-ecosystem']: u.get('cooldown') for u in gen['updates']}
+        check(cd.get('npm') == {'default-days': 7, 'semver-major-days': 14, 'semver-minor-days': 7,
+                                'semver-patch-days': 7}, 'K15 generate writes the npm cooldown 7/14/7/7', str(cd))
+        check(cd.get('docker') == {'default-days': 7} and cd.get('github-actions') == {'default-days': 7},
+              'K15 ecosystems without SemVer get default-days only', str(cd))
+        rc, out = cli(['check', '--root', d])
+        check(rc == 0, 'K15 the generated file passes check at run', out[-300:])
+        p = os.path.join(d, '.github', 'dependabot.yml')
+        txt = io.open(p, encoding='utf-8').read()
+        io.open(p, 'w', encoding='utf-8', newline='\n').write(
+            re.sub(r'    cooldown:\n(      .*\n)+', '', txt, count=1))
+        rc, out = cli(['check', '--root', d])
+        check(rc == 1 and 'cooldown' in out, 'K15 at run, an entry with no cooldown is a problem', out[-300:])
+        io.open(p, 'w', encoding='utf-8', newline='\n').write(txt.replace('semver-major-days: 14', 'semver-major-days: 3'))
+        rc, out = cli(['check', '--root', d])
+        check(rc == 1 and 'semver-major-days' in out, 'K15 a cooldown weaker than the minimum is a problem', out[-300:])
+        io.open(p, 'w', encoding='utf-8', newline='\n').write(txt.replace('semver-major-days: 14', 'semver-major-days: 30'))
+        rc, out = cli(['check', '--root', d])
+        check(rc == 0, 'K15 a stricter consumer value is accepted', out[-300:])
+        cli(['generate', '--root', d, '--write'])
+        again = yaml.safe_load(io.open(p, encoding='utf-8'))
+        npm = [u for u in again['updates'] if u['package-ecosystem'] == 'npm'][0]
+        check(npm['cooldown']['semver-major-days'] == 30, 'K15 generate --write keeps the stricter consumer value',
+              str(npm.get('cooldown')))
+        io.open(os.path.join(d, '.kit', 'settings.json'), 'w').write('{"adoption": {"level": "crawl"}}\n')
+        io.open(p, 'w', encoding='utf-8', newline='\n').write(re.sub(r'    cooldown:\n(      .*\n)+', '', txt))
+        rc, out = cli(['check', '--root', d])
+        check(rc == 0 and 'cooldown' in out, 'K15 at crawl, a missing cooldown is a note, not a problem', out[-300:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

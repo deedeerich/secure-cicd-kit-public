@@ -73,6 +73,19 @@ SECRET EXCEPTIONS (owner ruling 2026-10-22: "requested and logged with tickets t
     sx_controls_softening     secrets softened as a control -> CHERRY_PICK_BELOW_FLOOR, BLOCKED
     sx_second_secret / _same_fingerprint_twice / _count_unaccounted  a secret not covered -> BLOCKED
     sx_no_policy_step         no resolved policy -> BLOCKED
+
+SECRET EXCEPTIONS OVER MEDIUM-GRADED SECRETS, END TO END (consumer defect D-A, workbench runs 47006682164
+and 47007563514 on kit c7547ed). The REAL reporter reads a gitleaks-shaped SARIF with no `level` (graded
+MEDIUM) and its secret_findings feed the gate, with the register resolved by the real resolver:
+    da_exact                  five findings, five exceptions by fingerprint -> EXCEPTED, PROCEED_WITH_ADVISORY,
+                              and one visible "ACCEPTED secret <fp>" line per finding in the gate summary
+    da_expired                one of the five expired -> SECRET_EXCEPTION_EXPIRED, BLOCKED
+    da_extra_unnamed          a sixth finding no exception names -> BLOCKED, the unnamed fp named as not covered
+    da_stale_exception        five covered plus an exception naming a fingerprint this run did not find ->
+                              still EXCEPTED, and the stale exception REPORTED ("matches no finding")
+    da_wrong_fingerprint      four named plus one naming a nonexistent fingerprint -> BLOCKED, and reported
+    MUTANT                    the gate covering a finding its exceptions do not name -> da_extra_unnamed and
+                              da_wrong_fingerprint must catch it; dropping the ACCEPTED line -> da_exact must
     FAILS ON 7515088 (and on 5b06ccb): the register refuses `secret_exceptions` (an unknown field,
     REGISTRATION_UNAVAILABLE) and the gate has no notion of an exception.
     sep_crawl_collection_failed / _iac_advisory  COLLECTION_FAILED -> that scanner job FAILS (even
@@ -463,6 +476,124 @@ def check_sx(bash, steps, work):
     return bad
 
 
+def da_scenarios(work):
+    """name, levels of the gitleaks results, exception fps (or None = every finding), expired fp index,
+    extra exception fps, expected route, excepted?"""
+    import prove_report_counts_findings as RC
+    st = [('gitleaks', RC.state('gitleaks', 'secret-scan', 'COMPLETE', 'gitleaks.sarif'))]
+    out = []
+    for name, n_found, n_named, expired, extra, route, excepted in (
+            ('da_exact', 5, 5, None, [], 'PROCEED_WITH_ADVISORY', True),
+            ('da_expired', 5, 5, 2, [], 'BLOCKED', False),
+            ('da_extra_unnamed', 6, 5, None, [], 'BLOCKED', False),
+            ('da_stale_exception', 5, 5, None, ['fedcba987654'], 'PROCEED_WITH_ADVISORY', True),
+            ('da_wrong_fingerprint', 5, 4, None, ['fedcba987654'], 'BLOCKED', False)):
+        doc = RC.gitleaks_doc([None] * n_found)          # gitleaks writes no level: MEDIUM
+        _rc, got, log = RC.run_case(st, docs={'gitleaks': doc})
+        published = (got.get('secret_findings') or '').split()
+        every = RC.fingerprints_of(doc).split()
+        # The exceptions name the findings by the fingerprint the scan_report function computes, NOT
+        # by what the report published: an exception is written from the finding, not from the output.
+        named = every[:n_named]
+        items = [sx_item(fp, ticket='SEC-%d' % (2001 + i),
+                         **({'expires': '2026-01-01'} if expired == i else {}))
+                 for i, fp in enumerate(named)]
+        items += [sx_item(fp, ticket='SEC-%d' % (2101 + i)) for i, fp in enumerate(extra)]
+        seeded = pbf.ctx()
+        seeded['needs.secret-scan.outputs.findings_state'] = 'FINDINGS'
+        seeded['needs.secret-scan.outputs.secret_count'] = str(n_found)      # the scan's own count
+        seeded['steps.render.outputs.secret_findings'] = got.get('secret_findings', '')
+        seeded['steps.render.outputs.jobs_with_findings'] = got.get('jobs_with_findings', '')
+        seeded['steps.render.outputs.blocking_findings'] = got.get('blocking_findings', '')
+        out.append((name, policy_outputs(work, sx_central(items)), seeded, published, every, named,
+                    extra, expired, route, excepted))
+    return out
+
+
+DA_WORDS_OLD = 'if [ -n "$sx_in_force" ] && words_have "$sx_in_force" "$fp" && ! words_have "$sx_used" "$fp"; then'
+DA_WORDS_NEW = 'if [ -n "$sx_in_force" ] && ! words_have "$sx_used" "$fp"; then'
+DA_ACCEPTED_OLD = '"- ACCEPTED secret '
+DA_ACCEPTED_NEW = '"- secret '
+
+
+def gate_mutant(steps, old, new):
+    """The security-gate steps with the gate step's script mutated; None when `old` is not there once."""
+    out = []
+    for s_ in steps:
+        if s_.get('id') == 'gate':
+            run = s_.get('run') or ''
+            if run.count(old) != 1:
+                return None
+            s_ = dict(s_, run=run.replace(old, new))
+        out.append(s_)
+    return out
+
+
+def check_da_case(bash, steps, case):
+    """-> [failure] for one D-A scenario."""
+    name, pol, seeded, published, every, named, extra, expired, route, excepted = case
+    bad = []
+    r = run_job(bash, steps, pol, seeded)
+    summ = r['gate_summary']
+    sg = r['gate'].get('secret_gate')
+    if published != sorted(every):
+        bad.append('%s: the reporter published %r for %d MEDIUM secret(s), expected every fingerprint %r'
+                   % (name, published, len(every), sorted(every)))
+    if r['route'] != route:
+        bad.append('%s: routing_result=%s, expected %s' % (name, r['route'], route))
+    if excepted:
+        if sg != 'EXCEPTED' or r['gate_rc'] != 0 or r['verdict_rc'] != 0:
+            bad.append('%s: secret_gate=%r gate exit %d verdict exit %d, expected EXCEPTED, 0, 0'
+                       % (name, sg, r['gate_rc'], r['verdict_rc']))
+        for fp in named:
+            if not any('ACCEPTED' in ln and fp in ln for ln in summ.splitlines()):
+                bad.append('%s: no visible ACCEPTED line for %s in the gate summary' % (name, fp))
+    else:
+        if sg == 'EXCEPTED' or r['verdict_rc'] == 0:
+            bad.append('%s: secret_gate=%r verdict exit %d -- a secret no in-force exception names must '
+                       'block' % (name, sg, r['verdict_rc']))
+        if any('ACCEPTED secret' in ln for ln in summ.splitlines()):
+            bad.append('%s: the summary says ACCEPTED on a run whose secrets block' % name)
+        unnamed = [fp for fp in every if fp not in named or (expired is not None and fp == named[expired])]
+        for fp in unnamed:
+            if fp not in r['log'] and fp not in summ:
+                bad.append('%s: the finding %s that no in-force exception names is not named as not covered'
+                           % (name, fp))
+    if expired is not None and 'SECRET_EXCEPTION_EXPIRED' not in summ:
+        bad.append('%s: the expired exception is not reported (SECRET_EXCEPTION_EXPIRED)' % name)
+    for fp in extra:
+        if not any(fp in ln and 'matches no finding' in ln for ln in summ.splitlines()):
+            bad.append('%s: the exception naming %s, which this run did not find, is not reported '
+                       '("matches no finding")' % (name, fp))
+    return bad, r
+
+
+def check_da(bash, steps, work):
+    bad = []
+    cases = da_scenarios(work)
+    for case in cases:
+        b, r = check_da_case(bash, steps, case)
+        print('  %-22s secret_gate=%-8s route=%-22s verdict exit=%d %s'
+              % (case[0], r['gate'].get('secret_gate'), r['route'], r['verdict_rc'], 'ok' if not b else 'FAIL'))
+        bad += b
+    # MUTANTS: each must be caught by the case named.
+    for label, old, new, must in (
+            ('MUTANT unnamed finding covered', DA_WORDS_OLD, DA_WORDS_NEW, ('da_extra_unnamed', 'da_wrong_fingerprint')),
+            ('MUTANT ACCEPTED line dropped', DA_ACCEPTED_OLD, DA_ACCEPTED_NEW, ('da_exact',))):
+        msteps = gate_mutant(steps, old, new)
+        if msteps is None:
+            bad.append('%s: the gate script does not hold %r exactly once' % (label, old))
+            continue
+        for case in cases:
+            if case[0] not in must:
+                continue
+            b, _r = check_da_case(bash, msteps, case)
+            print('  %-40s on %-22s -> %s' % (label, case[0], 'caught' if b else 'SURVIVED'))
+            if not b:
+                bad.append('%s survived %s' % (label, case[0]))
+    return bad
+
+
 def check_sep(bash, doc, steps, work):
     """-> [failure]. Every single-enforcement-point scenario, run."""
     bad = []
@@ -680,6 +811,8 @@ def main():
         bad += check_sep(bash, pbf._expand(doc), steps, work)
         print('  -- secret exceptions: ticketed, attributed, unexpired, one finding each --')
         bad += check_sx(bash, steps, work)
+        print('  -- secret exceptions over MEDIUM-graded secrets, the real reporter feeding the gate (D-A) --')
+        bad += check_da(bash, steps, work)
     except (OSError, subprocess.CalledProcessError) as exc:
         print('UNKNOWN: fixture could not be built: %s' % exc)
         return 2

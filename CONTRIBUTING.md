@@ -1,5 +1,16 @@
 # Contributing to the secure CI/CD kit
 
+## Contributions
+
+Contributions are not being accepted until a license is published. No license is granted for this
+repository yet, and all rights are reserved. Third-party tools the workflows only download and run keep
+their own licences and are listed in [docs/THIRD_PARTY_TOOLS.md](docs/THIRD_PARTY_TOOLS.md); never vendor them.
+
+**Security problems are not pull requests or issues.** Report them privately as described in
+[SECURITY.md](SECURITY.md).
+
+## How changes are made
+
 The kit is changed test-first: a proof that fails on the old code for the named reason, the fix,
 the same proof passing, wired into `.github/workflows/self-test.yml`. Every capability has a
 positive control (the normal user's path works end to end) and its negative controls (what must be

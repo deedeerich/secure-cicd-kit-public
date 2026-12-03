@@ -58,6 +58,40 @@ The kit has **no version string**: a copy is identified by its commit SHA, which
 4. A recipient package is a profile export of the release head (`scripts/export_for_adoption.py --profile <name>
    --zip <path>`), checked with its own export safety and self-test.
 
+### 4a. Publishing a release to the public mirror (added 2026-12-02 for Release 5 as v0.5.0)
+
+Until 2026-12-02 public publication rested on precedent only (public pull request #8, `release-2` into the public
+`main`, merged with a merge commit and tagged v0.2.0). The order below is that precedent written down. Every push to
+the public mirror, and every merge or tag there, is asked of the owner first; a lane never pushes to the mirror.
+
+0. **Preconditions (OWNER).** The owner lifts the release hold and rules whether the release is a new
+   `release/main-candidate-<n>` or a refresh of the held one. Every release-sweep UNKNOWN is decided: either its
+   table entry places it elsewhere, or it is the one dated acceptance (KDEC-079: `prove_kit_harness_pair.py`,
+   accepted until 2027-01-01 while the App credential is absent and the harness pin in `.github/harness-pair.json`
+   is null; the sweep prints an ACCEPTED-UNKNOWN line, never a pass, and blocks again the day after).
+1. **Export the trunk to the mirror and qualify it** (section 3, step 3). In a fresh clone of the mirror's
+   candidate branch (`release-5-candidate` for Release 5), lay the neutral export of the qualified trunk commit
+   over it (`python3 scripts/export_for_adoption.py --out <dir>`, or the incremental `--into <clone> --apply`),
+   keep the mirror's own CODEOWNERS owner, commit "Release <n> candidate refresh ... (source <trunk sha>)", push
+   (OWNER approval), and watch `Self-test` on the mirror's draft candidate pull request until every job is green,
+   tree-clean included (it runs as a release there). That candidate pull request is never merged.
+2. **Run the private release** (section 4, steps 1-3): `git checkout -b release/main-candidate-<n> origin/main`,
+   `git merge --no-ff <qualified trunk sha>`, release notes, no overlays; reconcile `current-state.md` against the
+   release head (private repository only); pull request into the private `main`; `Self-test required` green; the
+   OWNER merges with a merge commit.
+3. **Open the public release pull request.** Branch `release-<n>` (Release 5: `release-5`) off the public `main`.
+   Lay the neutral export (no profile) of the PRIVATE release head, the private `main` merge commit, over it, keep the
+   mirror's CODEOWNERS owner, commit "v0.<n>.0 -- <summary> (source <private main sha>)", push (OWNER approval), and
+   open a pull request `release-<n>` into the public `main`. Its `Self-test` must be green; it runs as a release
+   (`KIT_SWEEP_RELEASE` true), so any undecided UNKNOWN blocks it.
+4. **Merge with a merge commit (OWNER).** The owner merges the `release-<n>` pull request into the public `main` with
+   a merge commit, never a squash or rebase.
+5. **Tag (OWNER approval).** `git tag v0.5.0 <public merge sha>` then `git push origin v0.5.0`: a lightweight tag on
+   the merge commit, as v0.2.0 was. A GitHub Release for the tag is optional.
+6. **After.** The push to the public `main` re-runs `Self-test` as a release and it must stay green. Consumers pin the
+   40-hex commit, not the tag. Update the Released row in section 1 and the continuation record with the public
+   commit and the tag.
+
 ## 5. What is held, and what is owed
 
 | Item | State |
@@ -69,6 +103,7 @@ The kit has **no version string**: a copy is identified by its commit SHA, which
 | KDEC-071, 072, 074 | APPROVED by the owner 2026-11-30 (decisions.md records the provenance); their mitigations keep their own status |
 | KDEC-069, 073 | PROPOSED (owner-directed, proven offline and on the hosted mirror where stated) |
 | A hosted UNKNOWN at a release (KDEC-074, 2026-11-30) | blocks: the tree-clean sweep exits 2 on an UNKNOWN its table does not place elsewhere; `prove_kit_harness_pair.py` is UNKNOWN hosted until the kit-harness pair credential exists (KDEC-058) |
+| The kit-harness pair at a release (KDEC-079, owner 2026-12-02) | ACCEPTED-UNKNOWN (not a pass) until 2027-01-01, for that one test and one reason (App credential absent, harness pin null); blocks again on 2027-01-02, when the pin is set, or on any other UNKNOWN. Close it before then: the App and pin, plus a workflow-decided sweep entry (risks.md R-50) |
 | A hosted promotion dev -> uat -> prod | owed (KDEC-070 M4) |
 | Linux-only and tool-dependent checks | run hosted under `Self-test required`; on Windows they read UNKNOWN |
 | Adoption records for external providers | owed in each organisation's own copy (`docs/operations/SCANNER_OBLIGATIONS.md`) |

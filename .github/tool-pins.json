@@ -228,7 +228,7 @@
       "source": "PyPI detect-secrets==1.5.0"
     },
     "checkov": {
-      "version": "3.3.30",
+      "version": "3.4.3",
       "pypi": "checkov",
       "aliases": [
         "checkov"
@@ -237,9 +237,9 @@
       "image": {
         "name": "ghcr.io/bridgecrewio/checkov",
         "tag": null,
-        "digest": "4b65e89f1fde292249fc0aa0d0db43302c036dfe39f7370b2d3517571082b894"
+        "digest": "bfe9d70bb7f044aba49bd99675813445f106dee6072da583f51008cb667f3a63"
       },
-      "source": "the image checkov-action@v12 names (ghcr.io/bridgecrewio/checkov:3.3.30), by digest; PyPI checkov==3.3.30"
+      "source": "the image checkov-action v12.3139.0 names (ghcr.io/bridgecrewio/checkov:3.4.3), by index digest (ghcr.io, 2026-12-02); PyPI checkov==3.4.3"
     },
     "pyyaml": {
       "version": "6.0.3",
@@ -249,12 +249,24 @@
       ],
       "sha256": {},
       "source": "PyPI PyYAML==6.0.3"
+    },
+    "codeql-bundle": {
+      "version": "2.27.4",
+      "repo": "github/codeql-action",
+      "aliases": [
+        "codeql-bundle"
+      ],
+      "sha256": {
+        "codeql-bundle-javascript-linux64.tar.zst": "082e798c97831283a2a5f69e9198c51270e5767013d5333daeeab6520af9ce72"
+      },
+      "source": "https://api.github.com/repos/github/codeql-action/releases/tags/codeql-bundle-v2.27.4 (asset digest)",
+      "why": "the CodeQL bundle codeql-action v4.39.2 (the kit pin, src/defaults.json) runs; downloaded only by probe-scanner-corpora.yml codeql-node to re-measure the Node corpus (KDEC-077)"
     }
   },
   "images": {
     "busybox": {
-      "tag": "1.36.1",
-      "digest": "73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
+      "tag": "1.38.0",
+      "digest": "a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"
     },
     "python": {
       "tag": "3.12-slim",

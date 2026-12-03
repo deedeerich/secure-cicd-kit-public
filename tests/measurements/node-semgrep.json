@@ -1,0 +1,54 @@
+{
+  "control": {
+    "detail": "named as not parsed: PartialParsing",
+    "state": "PARSE_ERROR"
+  },
+  "corpus": "tests/corpora/node_corpus.py",
+  "es_min": "ES2020",
+  "es_read_max": "ES2021",
+  "families": [
+    {
+      "detail": "seed reported, no error",
+      "family": "ES2020",
+      "state": "READ"
+    },
+    {
+      "detail": "seed reported, no error",
+      "family": "ES2021",
+      "state": "READ"
+    },
+    {
+      "detail": "named as not parsed: PartialParsing; the seed was reported anyway",
+      "family": "ES2022",
+      "state": "PARSE_ERROR"
+    },
+    {
+      "detail": "seed reported, no error",
+      "family": "ES2023",
+      "state": "READ"
+    },
+    {
+      "detail": "seed reported, no error",
+      "family": "ES2024",
+      "state": "READ"
+    },
+    {
+      "detail": "seed reported, no error",
+      "family": "ES2025",
+      "state": "READ"
+    },
+    {
+      "detail": "seed reported, no error",
+      "family": "ERM",
+      "state": "READ"
+    }
+  ],
+  "measured_on": "2026-12-02",
+  "node_min": "14",
+  "node_parse_evidence_max": "24",
+  "node_read_above_ceiling": [],
+  "node_read_max": "14",
+  "tool": "semgrep",
+  "tool_version": "1.178.0",
+  "where": "locally, semgrep 1.178.0 (pip) on Windows"
+}

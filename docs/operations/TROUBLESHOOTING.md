@@ -1063,7 +1063,7 @@ Find the bracketed word from the failing run below. **Cause** is what happened, 
 |---|---|---|---|
 | `RELEASE_REFUSED_ZONE_NOT_READY` | A uat or prod release was refused because the target zone is not ready, or its readiness is unknown. | the failing run names `[RELEASE_REFUSED_ZONE_NOT_READY]` in its annotation and in the step summary | Inside a landing zone, ask the platform team; outside one, AppSec adds .kit/zone-readiness.json (docs/adoption/ZONE_READINESS_ATTESTATION.md). |
 
-## 2. Exit codes of the kit's scripts (55)
+## 2. Exit codes of the kit's scripts (56)
 
 Read from each script's own docstring, so a changed exit code changes this table. A check that exits 2 is UNKNOWN (it could not run here), never a pass (KDEC-074).
 
@@ -1077,6 +1077,7 @@ Read from each script's own docstring, so a changed exit code changes this table
 | `scripts/check_register_mitigations.py` | 0 every entry holds 1 a rule refused (each named) 2 a register could not be read |
 | `scripts/code_finding_key.py` | 0 ok 1 refused 2 usage or self-test failure |
 | `scripts/consumer_surface_check.py` | 0 every row PASS 1 a row FAILED 2 could not check (PyYAML missing) |
+| `scripts/consumer_verdict.py` | 0 every row passes (warnings allowed) 1 a row fails 2 could not decide (bad input) |
 | `scripts/dependabot_config.py` | 0 nothing wrong 1 problems found (each printed with its fix) 2 could not check |
 | `scripts/deploy_interruption.py` | check: 0 proceed, 1 refused. record: 0 (written or nothing to record), 2 usage. |
 | `scripts/derive_reversal_disposition.py` | 0 derived (whatever the disposition) 2 the input could not be read, or the self-test failed |

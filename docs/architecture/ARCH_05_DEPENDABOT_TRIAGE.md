@@ -19,8 +19,8 @@ flowchart TD
   EXC -->|"yes"| CLOSE["close<br/>(pull-requests: write)"]
   EXC -->|"no"| RULES{"Every criterion holds?<br/>patch/minor, not protected, no breaking signal,<br/>only dependency metadata changed, lockfile consistent,<br/>actions pinned by SHA, base branch REQUIRES the scan gate"}
   RULES -->|"no, or anything unreadable"| HUMAN["human-review: label, one comment saying why,<br/>an earlier auto-merge switched off"]
-  RULES -->|"yes"| AM["auto-merge: gh pr merge --auto --squash<br/>(contents: write)"]
-  AM --> WAIT["GitHub merges only when every required check passes<br/>(never --admin)"]
+  RULES -->|"yes"| AUTOMERGE["auto-merge: gh pr merge --auto --squash<br/>(contents: write)"]
+  AUTOMERGE --> WAIT["GitHub merges only when every required check passes<br/>(never --admin)"]
   CLS --> REC["decision.json artifact (90 days) + step summary"]
 ```
 

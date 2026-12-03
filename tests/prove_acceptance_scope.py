@@ -73,6 +73,7 @@ WALL_CLOCK_NOT_EXPIRY = {
     '_fake_az.py': 'timestamps the fake Azure CLI stamps on what it returns',
     'probe_iac_corpus.py': 'the date written into a corpus report',
     'probe_php_corpus.py': 'the date written into a corpus report',
+    'probe_node_corpus.py': 'the date written into a corpus report',
 }
 CLOCK_RE = re.compile(r'date\.today\(\)|datetime\.(?:datetime\.)?(?:now|utcnow|today)\(|time\.time\(\)|'
                       r'time\.gmtime\(\)|time\.localtime\(')

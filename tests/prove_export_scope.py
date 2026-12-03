@@ -69,17 +69,38 @@ WHAT IT PROVES
         NEW file there; a CONFLICT, left alone, where the destination already holds a different
         file at that path). The neutral export still withholds it (E2, E6). Refused: INCLUDE_PATH
         of a path the export does not withhold, and INCLUDE_PATH with no reason.
-    E12 THE REAL consumer-am COPY CARRIES THE PRE-FLIGHT AND WHAT IT NEEDS: consumer-path-test.yml,
+    E12 A REAL KIT-HOST COPY CARRIES THE PRE-FLIGHT AND WHAT IT NEEDS: consumer-path-test.yml,
         consumer-path-negative.yml, every tracked file under tests/consumer-fixture/,
         tests/make_fixture.py and tests/verify_expected_signals.py; and in that copy
         tests/prove_job_token_named.py CHECKS the shipped workflow (no SOURCE-ONLY line for it)
         and passes. Runs where the profile and its overlay exist (the source repository).
+    E13 THE PUBLIC COPY CARRIES ITS LICENCE (2026-12-02). LICENSE, NOTICE, SECURITY.md and
+        CONTRIBUTING.md ship; LICENSE is the canonical Apache-2.0 text by sha256; NOTICE carries the
+        copyright line; SECURITY.md routes reports through GitHub private reporting with no email
+        address and has a safe-harbor section; README and CONTRIBUTING link them by paths that exist.
+        Negative: a reworded LICENSE, a NOTICE without its copyright line, an email address in
+        SECURITY.md and a README that drops a link are each refused.
+        AMENDED 2026-12-03 (owner, KDEC-080 amendment A1): licence publication is a switch,
+        scripts/export-license.json `license_publication`, HELD or GRANTED, and E13 holds both:
+          HELD     the neutral copy carries NO LICENSE and NO NOTICE; README's License section says no
+                   licence is granted and all rights are reserved; CONTRIBUTING says contributions are
+                   not accepted until a licence is published (no inbound = outbound wording); no
+                   shipped document links LICENSE or NOTICE; SECURITY.md and THIRD_PARTY_TOOLS.md ship.
+                   A profile (work-facing) copy is unaffected and keeps the private tree's LICENSE.
+          GRANTED  exactly the Apache-2.0 copy above: LICENSE by sha256, NOTICE, and README, CONTRIBUTING
+                   and THIRD_PARTY_TOOLS.md byte-identical to the source.
+          FAIL CLOSED  a missing switch file, a missing key, any other value (lower case included),
+                   or a HELD edit whose text no longer matches the source exactly once, REFUSES the
+                   export and writes nothing: a licence is never published by default.
+        An incremental (--into) under HELD writes the held form, never LICENSE or NOTICE, and refuses
+        a destination that already holds either.
 
 USAGE  python3 tests/prove_export_scope.py
 EXIT   0 scope holds, 1 it does not, 2 the export could not be run
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -131,6 +152,10 @@ def make_source(work, deny_text):
     _write(os.path.join(src, 'scripts', 'export-profiles', RECIPIENT + '.txt'), PROFILE_TEXT)
     _write(os.path.join(src, 'scripts', 'export-profiles', HOST + '.txt'), HOST_PROFILE_TEXT)
     _write(os.path.join(src, 'README.md'), 'a kit\n')
+    # Every neutral export reads the licence switch and refuses without one (E13); this source has no
+    # licence files and no licence wording, so HELD with no edits is its honest state.
+    _write(os.path.join(src, LICENSE_SWITCH), json.dumps({'license_publication': 'HELD', 'license_files':
+                                                          list(LICENSE_FILES), 'held_edits': []}) + '\n')
     _write(os.path.join(src, INTERNAL_WORKFLOW.replace('/', os.sep)), 'name: internal\n')
     _write(os.path.join(src, 'overlays', RECIPIENT, 'notes.md'), 'for ' + RECIPIENT_TOKEN + '\n')
     for args in (['init', '-q'], ['checkout', '-q', '-b', PRIVATE_BRANCH], ['add', '-A'],
@@ -328,48 +353,63 @@ PREFLIGHT_NEEDS = ('.github/workflows/consumer-path-test.yml', '.github/workflow
 
 
 def prove_real_host_copy(fails, env):
-    """E12: the real consumer-am copy carries the pre-flight and checks it."""
-    prof = os.path.join(ROOT, 'scripts', 'export-profiles', 'consumer-am.txt')
-    if not os.path.isfile(prof):
-        print('E12 not applicable: no consumer-am profile in this tree')
+    """E12: each real kit-host copy carries the pre-flight and checks it.
+
+    A kit-host profile is one whose INCLUDE_PATH names the withheld consumer-path workflow. It is found
+    by that property rather than by name, so the shipped test names no recipient."""
+    pdir = os.path.join(ROOT, 'scripts', 'export-profiles')
+    hosts = []
+    if os.path.isdir(pdir):
+        for fn in sorted(os.listdir(pdir)):
+            if fn.endswith('.txt') and any(
+                    ln.strip().startswith('INCLUDE_PATH ') and INTERNAL_WORKFLOW in ln
+                    for ln in open(os.path.join(pdir, fn), encoding='utf-8')):
+                hosts.append(fn[:-4])
+    if not hosts:
+        print('E12 not applicable: no kit-host profile in this tree')
         return
+    for name in hosts:
+        _prove_one_host_copy(fails, env, name, os.path.join(pdir, name + '.txt'))
+
+
+def _prove_one_host_copy(fails, env, name, prof):
     # A RELEASE TREE (main) carries the profile but never its overlay (KDEC-003, KDEC-013): the
-    # exporter refuses a profile whose overlay is absent, so there is no consumer-am copy to check.
+    # exporter refuses a profile whose overlay is absent, so there is no kit-host copy to check.
     # SOURCE-ONLY by name; the development branch, which holds the overlay, ran E12. (PR #11's
     # private self-test 41901549538 went red on E12 for exactly this.)
     wanted = [ln.split(None, 1)[1].strip() for ln in open(prof, encoding="utf-8")
               if ln.strip().startswith('INCLUDE_OVERLAY ') and len(ln.split(None, 1)) == 2]
     absent = [o for o in wanted if not os.path.isdir(os.path.join(ROOT, 'overlays', o))]
     if absent:
-        print('SOURCE-ONLY E12: the consumer-am profile includes %d overlay(s) this tree does not carry '
-              '(a release tree keeps overlays/ out). There is no consumer-am copy to build here; E12 ran '
-              'on the development branch. Nothing was checked here, and nothing passed.' % len(absent))
+        print('SOURCE-ONLY E12: the kit-host profile %s includes %d overlay(s) this tree does not carry '
+              '(a release tree keeps overlays/ out). There is no kit-host copy to build here; E12 ran '
+              'on the development branch. Nothing was checked here, and nothing passed.' % (name, len(absent)))
         return
-    work = tempfile.mkdtemp(prefix='export-am-')
+    work = tempfile.mkdtemp(prefix='export-host-')
     try:
         out = os.path.join(work, 'copy')
-        p = subprocess.run([sys.executable, EXPORT, '--out', out, '--profile', 'consumer-am', '--allow-dirty'],
+        p = subprocess.run([sys.executable, EXPORT, '--out', out, '--profile', name, '--allow-dirty'],
                            cwd=ROOT, capture_output=True, text=True, encoding='utf-8', errors='replace', env=env)
         if p.returncode != 0:
-            fails.append('E12 the consumer-am export failed: %s' % (p.stdout + p.stderr)[-600:])
+            fails.append('E12 the %s export failed: %s' % (name, (p.stdout + p.stderr)[-600:]))
             return
         for rel in PREFLIGHT_NEEDS:
             if not os.path.isfile(os.path.join(out, rel.replace('/', os.sep))):
-                fails.append('E12 the consumer-am copy lacks %s' % rel)
+                fails.append('E12 the %s copy lacks %s' % (name, rel))
         q = subprocess.run(['git', '-C', ROOT, 'ls-files', '-z', '--', 'tests/consumer-fixture'],
                            capture_output=True)
         fixture = [n for n in q.stdout.decode('utf-8', 'replace').split('\0') if n]
         lack = [n for n in fixture if not os.path.isfile(os.path.join(out, n.replace('/', os.sep)))]
         if not fixture or lack:
-            fails.append('E12 the consumer-am copy lacks %d of %d fixture file(s): %s'
-                         % (len(lack), len(fixture), lack[:5]))
+            fails.append('E12 the %s copy lacks %d of %d fixture file(s): %s'
+                         % (name, len(lack), len(fixture), lack[:5]))
         r = subprocess.run([sys.executable, os.path.join(out, 'tests', 'prove_job_token_named.py')], cwd=out,
                            capture_output=True, text=True, encoding='utf-8', errors='replace',
                            env=dict(env, PYTHONDONTWRITEBYTECODE='1'))
         said = r.stdout + r.stderr
         if r.returncode != 0 or 'SOURCE-ONLY ' + INTERNAL_WORKFLOW in said:
-            fails.append('E12 in the consumer-am copy prove_job_token_named.py did not CHECK the shipped %s and '
-                         'pass (exit %d): %s' % (INTERNAL_WORKFLOW, r.returncode, said.strip()[-300:]))
+            fails.append('E12 in the %s copy prove_job_token_named.py did not CHECK the shipped %s and '
+                         'pass (exit %d): %s' % (name, INTERNAL_WORKFLOW, r.returncode, said.strip()[-300:]))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -545,7 +585,308 @@ MUST_SHIP = ('.github/workflows/reusable-security.yml',
              # E12: the AI-agent inventory's positive fixture, a `.claude` folder by design.
              'tests/fixtures/ai_artifacts/positive/.claude/skills/release/SKILL.md',
              # KDEC-072: START_HERE_KIT.md tells the work side to classify its fixture alerts with these.
-             'tests/negative-test-manifest.json', 'scripts/fixture_seeds.py')
+             'tests/negative-test-manifest.json', 'scripts/fixture_seeds.py',
+             # E13: the public release's security policy and contribution terms ship in either state.
+             'SECURITY.md', 'CONTRIBUTING.md', 'docs/THIRD_PARTY_TOOLS.md')
+# E13 (amended 2026-12-03): the licence files ship only when licence publication is GRANTED.
+LICENSE_FILES = ('LICENSE', 'NOTICE')
+LICENSE_SWITCH = os.path.join('scripts', 'export-license.json')
+HELD_RESERVATION = 'No license is granted for this repository yet, and all rights are reserved.'
+HELD_CONTRIBUTIONS = 'Contributions are not being accepted until a license is published.'
+# A licence claim, or a link to a licence file, that must not survive in a HELD copy.
+HELD_FORBIDDEN = ('inbound = outbound', 'Licensed under the Apache', 'licensed under the [Apache',
+                  'kit-authored and Apache-2.0', 'Developer Certificate of Origin')
+DEAD_LICENSE_LINK = re.compile(r'\]\((?:\.\./)*(?:LICENSE|NOTICE)\)')
+
+
+def license_state(root):
+    """-> 'HELD' / 'GRANTED' as the switch at `root` records it, or None when it cannot be read."""
+    try:
+        return json.load(open(os.path.join(root, LICENSE_SWITCH), encoding='utf-8')).get('license_publication')
+    except (OSError, ValueError, AttributeError):
+        return None
+
+# E13 THE PUBLIC COPY CARRIES ITS LICENCE (owner, 2026-12-02: Apache License 2.0). The canonical
+# text of https://www.apache.org/licenses/LICENSE-2.0.txt, byte for byte (sha256 checked against a
+# second published copy when it was added); .gitattributes keeps its line endings LF on every checkout.
+APACHE_2_0_SHA256 = 'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
+# Never the account handle: export-deny.txt marks it never-liftable, so a NOTICE naming it would refuse
+# every export (Apache-2.0 eligibility audit 2026-12-02, F-01).
+NOTICE_COPYRIGHT = 'Copyright 2026 The Secure CI/CD Kit Authors'
+# Each document links the others by these relative paths; a link that the copy cannot resolve is a
+# dead link on the public repository's front page.
+RELEASE_LINKS = {'README.md': ('LICENSE', 'NOTICE', 'SECURITY.md', 'CONTRIBUTING.md',
+                               'docs/THIRD_PARTY_TOOLS.md'),
+                 'CONTRIBUTING.md': ('LICENSE', 'NOTICE', 'SECURITY.md')}
+
+
+def prove_held_files(out, fails):
+    """E13 HELD: no LICENSE, no NOTICE, the reservation stated, no licence claim or dead licence link."""
+    for rel in LICENSE_FILES:
+        if os.path.exists(os.path.join(out, rel)):
+            fails.append('E13 HELD: the copy carries %s while licence publication is held' % rel)
+    readme = os.path.join(out, 'README.md')
+    if not os.path.isfile(readme) or HELD_RESERVATION not in open(readme, encoding='utf-8').read():
+        fails.append('E13 HELD: README does not state the reservation %r' % HELD_RESERVATION)
+    contrib = os.path.join(out, 'CONTRIBUTING.md')
+    if not os.path.isfile(contrib) or HELD_CONTRIBUTIONS not in open(contrib, encoding='utf-8').read():
+        fails.append('E13 HELD: CONTRIBUTING does not say %r' % HELD_CONTRIBUTIONS)
+    for dp, _dn, fns in os.walk(out):
+        for fn in fns:
+            if not fn.endswith('.md'):
+                continue
+            path = os.path.join(dp, fn)
+            rel = os.path.relpath(path, out).replace(os.sep, '/')
+            text = open(path, encoding='utf-8', errors='replace').read()
+            if DEAD_LICENSE_LINK.search(text):
+                fails.append('E13 HELD: %s links a licence file the copy does not carry' % rel)
+            for phrase in HELD_FORBIDDEN:
+                if phrase in text:
+                    fails.append('E13 HELD: %s still says %r' % (rel, phrase))
+    for doc, targets in HELD_LINKS.items():
+        path = os.path.join(out, doc)
+        text = open(path, encoding='utf-8').read() if os.path.isfile(path) else ''
+        for t in targets:
+            if '](%s)' % t not in text:
+                fails.append('E13 %s does not link %s' % (doc, t))
+
+
+HELD_LINKS = {'README.md': ('SECURITY.md', 'CONTRIBUTING.md', 'docs/THIRD_PARTY_TOOLS.md'),
+              'CONTRIBUTING.md': ('SECURITY.md',)}
+
+
+def prove_release_files(out, fails, state='GRANTED'):
+    """E13: LICENSE is the canonical Apache-2.0 text, NOTICE names the copyright holder, and the
+    release documents link one another by paths that exist in the copy. HELD: prove_held_files."""
+    import hashlib
+    if state == 'HELD':
+        prove_held_files(out, fails)
+    elif state != 'GRANTED':
+        fails.append('E13 licence publication state %r is neither HELD nor GRANTED' % (state,))
+        return
+    for rel in (LICENSE_FILES if state == 'GRANTED' else ()):
+        if not os.path.isfile(os.path.join(out, rel)):
+            fails.append('E13 GRANTED: the copy lacks %s' % rel)
+    lic = os.path.join(out, 'LICENSE')
+    if os.path.isfile(lic):
+        got = hashlib.sha256(open(lic, 'rb').read()).hexdigest()
+        if got != APACHE_2_0_SHA256:
+            fails.append('E13 LICENSE is not the canonical Apache-2.0 text (sha256 %s)' % got)
+    notice = os.path.join(out, 'NOTICE')
+    if os.path.isfile(notice):
+        text = open(notice, encoding='utf-8').read()
+        if NOTICE_COPYRIGHT not in text or 'Apache License, Version 2.0' not in text:
+            fails.append('E13 NOTICE does not carry %r and the licence name' % NOTICE_COPYRIGHT)
+    sec = os.path.join(out, 'SECURITY.md')
+    if os.path.isfile(sec):
+        text = open(sec, encoding='utf-8').read()
+        if 'Report a vulnerability' not in text or 'Safe harbor' not in text:
+            fails.append('E13 SECURITY.md lacks the private-reporting route or the safe-harbor section')
+        if re.search(r'[\w.+-]+@[\w-]+\.[\w.]+', text):
+            fails.append('E13 SECURITY.md names an email address; reports go through GitHub only')
+    for doc, targets in (RELEASE_LINKS if state == 'GRANTED' else {}).items():
+        path = os.path.join(out, doc)
+        if not os.path.isfile(path):
+            continue
+        text = open(path, encoding='utf-8').read()
+        for t in targets:
+            if '](%s)' % t not in text:
+                fails.append('E13 %s does not link %s' % (doc, t))
+
+
+def prove_release_files_refuses(fails):
+    """E13 negative: a reworded LICENSE, a NOTICE without the copyright line, a SECURITY.md that gives
+    an email address, and a README that drops a link are each refused by the same rule."""
+    good = tempfile.mkdtemp(prefix='release-files-')
+    try:
+        for rel in ('LICENSE', 'NOTICE', 'SECURITY.md', 'CONTRIBUTING.md', 'README.md'):
+            shutil.copy(os.path.join(ROOT, rel), os.path.join(good, rel))
+        os.makedirs(os.path.join(good, 'docs'))
+        shutil.copy(os.path.join(ROOT, 'docs', 'THIRD_PARTY_TOOLS.md'), os.path.join(good, 'docs', 'THIRD_PARTY_TOOLS.md'))
+        control = []
+        prove_release_files(good, control)
+        if control:
+            fails.append('E13 control: the release files of this tree were refused: %s' % control)
+        cases = (('LICENSE', lambda t: t.replace('Version 2.0', 'Version 2.1', 1), 'LICENSE is not'),
+                 ('NOTICE', lambda t: t.replace('Copyright', 'Copr.', 1), 'NOTICE does not'),
+                 ('SECURITY.md', lambda t: t + '\nOr mail security@example.org.\n', 'email address'),
+                 ('README.md', lambda t: t.replace('](SECURITY.md)', '](docs/SECURITY.md)'), 'does not link'))
+        for rel, mutate, want in cases:
+            path = os.path.join(good, rel)
+            orig = open(path, 'rb').read()
+            open(path, 'wb').write(mutate(orig.decode('utf-8')).encode('utf-8'))
+            got = []
+            prove_release_files(good, got)
+            if not any(want in g for g in got):
+                fails.append('E13 negative: a mutated %s was not refused (%r expected, got %s)'
+                             % (rel, want, got))
+            open(path, 'wb').write(orig)
+    finally:
+        shutil.rmtree(good, ignore_errors=True)
+
+
+# The release documents a licence switch acts on, copied from this tree into the synthetic source.
+RELEASE_DOCS = ('LICENSE', 'NOTICE', 'README.md', 'SECURITY.md', 'CONTRIBUTING.md',
+                'docs/THIRD_PARTY_TOOLS.md', 'docs/architecture/code-walkthrough/root-and-config.md')
+
+
+def _switch_source(work, switch):
+    """A synthetic source holding this tree's release documents and exporter, with `switch` as its
+    scripts/export-license.json (a dict written as JSON, a raw string written as is, None for absent)."""
+    src = make_source(work, DENY_TEXT)
+    for rel in RELEASE_DOCS:
+        dst = os.path.join(src, rel.replace('/', os.sep))
+        os.makedirs(os.path.dirname(dst) or src, exist_ok=True)
+        shutil.copyfile(os.path.join(ROOT, rel.replace('/', os.sep)), dst)
+    path = os.path.join(src, LICENSE_SWITCH)
+    if isinstance(switch, dict):
+        _write(path, json.dumps(switch, indent=2) + '\n')
+    elif isinstance(switch, str):
+        _write(path, switch)
+    else:
+        os.remove(path)
+    for args in (['add', '-A'], ['commit', '-qm', 'release documents and licence switch']):
+        q = _git(args, src)
+        if q.returncode != 0 and 'nothing to commit' not in q.stdout:
+            raise RuntimeError('git %s failed: %s' % (args[0], q.stderr[:300]))
+    return src
+
+
+def _real_switch():
+    return json.load(open(os.path.join(ROOT, LICENSE_SWITCH), encoding='utf-8'))
+
+
+def _same(a, b):
+    return open(a, 'rb').read().replace(b'\r\n', b'\n') == open(b, 'rb').read().replace(b'\r\n', b'\n')
+
+
+def prove_license_switch(fails):
+    """E13 (amended 2026-12-03): HELD and GRANTED each export as specified, and every unreadable
+    switch, unknown value or stale HELD edit refuses with nothing written."""
+    try:
+        base = _real_switch()
+    except (OSError, ValueError) as e:
+        fails.append('E13 the licence switch %s cannot be read: %s' % (LICENSE_SWITCH, e))
+        return
+    for state in ('HELD', 'GRANTED'):
+        work = tempfile.mkdtemp(prefix='export-lic-%s-' % state.lower())
+        try:
+            src = _switch_source(work, dict(base, license_publication=state))
+            out = os.path.join(work, 'copy')
+            p = run_export(src, '--out', out)
+            if p.returncode != 0:
+                fails.append('E13 %s: the export refused (exit %d): %s'
+                             % (state, p.returncode, (p.stdout + p.stderr)[-500:]))
+                continue
+            got = []
+            prove_release_files(out, got, state)
+            fails.extend(got)
+            if state == 'GRANTED':
+                for rel in RELEASE_DOCS:
+                    if not os.path.isfile(os.path.join(out, rel)) or not _same(
+                            os.path.join(src, rel), os.path.join(out, rel)):
+                        fails.append('E13 GRANTED: %s is not exactly the source file' % rel)
+            else:
+                # A profile (work-facing) copy is not the public copy: it keeps the private tree's licence.
+                pout = os.path.join(work, 'profile-copy')
+                q = run_export(src, '--out', pout, '--profile', RECIPIENT)
+                if q.returncode != 0:
+                    fails.append('E13 HELD: the profile export refused: %s' % (q.stdout + q.stderr)[-400:])
+                elif not all(os.path.isfile(os.path.join(pout, r)) and _same(os.path.join(src, r), os.path.join(pout, r))
+                             for r in ('LICENSE', 'NOTICE', 'README.md', 'CONTRIBUTING.md')):
+                    fails.append('E13 HELD: the profile copy lost or rewrote the licence documents')
+                # The held copy's own E13 negatives: each re-introduced licence claim is refused.
+                cases = (('LICENSE', lambda d: shutil.copyfile(os.path.join(src, 'LICENSE'), os.path.join(d, 'LICENSE')),
+                          'carries LICENSE'),
+                         ('README.md', lambda d: _sub(d, 'README.md', HELD_RESERVATION, 'Licensed under the Apache License 2.0.'),
+                          'does not state the reservation'),
+                         ('CONTRIBUTING.md', lambda d: _sub(d, 'CONTRIBUTING.md', HELD_CONTRIBUTIONS,
+                                                            HELD_CONTRIBUTIONS + ' Accepted inbound = outbound.'),
+                          'inbound = outbound'),
+                         ('docs/THIRD_PARTY_TOOLS.md', lambda d: _sub(d, 'docs/THIRD_PARTY_TOOLS.md', '# Third-party',
+                                                                      'See [NOTICE](../NOTICE).\n# Third-party'),
+                          'links a licence file'))
+                for rel, mutate, want in cases:
+                    mut = os.path.join(work, 'mut-' + os.path.basename(rel))
+                    shutil.copytree(out, mut)
+                    mutate(mut)
+                    got = []
+                    prove_release_files(mut, got, 'HELD')
+                    if not any(want in g for g in got):
+                        fails.append('E13 HELD negative: a copy with a changed %s was not refused (%r expected, got %s)'
+                                     % (rel, want, got[:3]))
+                prove_held_incremental(fails, src, out)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    # FAIL CLOSED: each of these refuses and writes nothing.
+    stale = dict(base, license_publication='HELD')
+    stale['held_edits'] = [dict(e) for e in base.get('held_edits', [])]
+    if stale['held_edits']:
+        stale['held_edits'][0]['find'] = 'zzq text the source does not hold'
+    refusals = (('the switch file is absent', None),
+                ('the switch file is not JSON', 'license_publication: HELD\n'),
+                ('the key is missing', {k: v for k, v in base.items() if k != 'license_publication'}),
+                ('the value is lower case', dict(base, license_publication='granted')),
+                ('the value is unknown', dict(base, license_publication='PENDING')),
+                ('the value is empty', dict(base, license_publication='')),
+                ('a HELD edit no longer matches the source', stale))
+    for label, switch in refusals:
+        work = tempfile.mkdtemp(prefix='export-lic-refuse-')
+        try:
+            src = _switch_source(work, switch)
+            out = os.path.join(work, 'copy')
+            p = run_export(src, '--out', out)
+            if p.returncode == 0 or os.path.exists(out):
+                fails.append('E13 FAIL CLOSED: the export ran when %s (exit %d, copy written: %s)'
+                             % (label, p.returncode, os.path.exists(out)))
+            elif 'licen' not in (p.stdout + p.stderr).lower():
+                fails.append('E13 FAIL CLOSED: the refusal when %s does not name the licence switch: %s'
+                             % (label, (p.stdout + p.stderr)[-300:]))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def _sub(root, rel, old, new):
+    path = os.path.join(root, rel.replace('/', os.sep))
+    text = open(path, encoding='utf-8').read()
+    open(path, 'w', encoding='utf-8', newline='').write(text.replace(old, new, 1))
+
+
+def prove_held_incremental(fails, src, out):
+    """E13 HELD incremental: a changed README arrives in its held form, LICENSE and NOTICE never arrive,
+    and a destination already holding a licence file is refused."""
+    _sub(src, 'README.md', '## License', '## License\n\nA line added after the first export.\n')
+    with open(os.path.join(src, 'NOTICE'), 'a', encoding='utf-8', newline='\n') as f:
+        f.write('\nAn attribution added after the first export.\n')
+    for args in (['add', '-A'], ['commit', '-qm', 'later change']):
+        _git(args, src)
+    p = run_export(src, '--into', out, '--apply')
+    if p.returncode != 0:
+        fails.append('E13 HELD incremental refused (exit %d): %s' % (p.returncode, (p.stdout + p.stderr)[-400:]))
+        return
+    got = []
+    prove_held_files(out, got)
+    fails.extend('incremental: ' + g for g in got)
+    readme = open(os.path.join(out, 'README.md'), encoding='utf-8').read()
+    if 'A line added after the first export.' not in readme:
+        fails.append('E13 HELD incremental: the README change did not arrive')
+    wm = json.load(open(os.path.join(out, WATERMARK), encoding='utf-8'))
+    if any(r in wm.get('files', {}) for r in LICENSE_FILES):
+        fails.append('E13 HELD incremental: the watermark records a licence file as shipped')
+    import hashlib
+    rec = wm.get('files', {}).get('README.md')
+    if rec != hashlib.sha256(open(os.path.join(out, 'README.md'), 'rb').read()).hexdigest():
+        fails.append('E13 HELD incremental: the watermark does not record README as it was shipped (held form)')
+    # A destination that already holds a licence file is refused, not silently kept publishing it.
+    shutil.copyfile(os.path.join(src, 'LICENSE'), os.path.join(out, 'LICENSE'))
+    with open(os.path.join(src, 'SECURITY.md'), 'a', encoding='utf-8', newline='\n') as f:
+        f.write('\nA later line.\n')
+    for args in (['add', '-A'], ['commit', '-qm', 'another change']):
+        _git(args, src)
+    q = run_export(src, '--into', out, '--apply')
+    if q.returncode == 0 or 'LICENSE' not in (q.stdout + q.stderr):
+        fails.append('E13 HELD incremental: a destination holding LICENSE was not refused by name (exit %d)'
+                     % q.returncode)
 
 
 def main():
@@ -628,7 +969,16 @@ def main():
             if q.returncode == 1 or 'Traceback' in (q.stdout + q.stderr):
                 fails.append('E9 in the exported copy tests/%s exited %d: %s'
                              % (tool, q.returncode, (q.stdout + q.stderr).strip()[-300:]))
+        state = license_state(ROOT)
+        if state not in ('HELD', 'GRANTED'):
+            fails.append('E13 %s records licence publication %r: neither HELD nor GRANTED' % (LICENSE_SWITCH, state))
+        for rel in LICENSE_FILES:
+            if state == 'GRANTED' and rel not in shipped:
+                fails.append('E3 did not ship %s (licence publication GRANTED)' % rel)
+        prove_release_files(out, fails, state)
+        prove_release_files_refuses(fails)
         try:
+            prove_license_switch(fails)
             prove_no_deny_list_refuses(fails)
             prove_profile_bound(fails)
             prove_excluded_path(fails)
@@ -650,7 +1000,8 @@ def main():
         print('      no overlay, no export profile, no deny list and no internal test workflow;')
         print('      no deny list is a refusal; the profile is bound to the destination; a kit host')
         print('      profile receives the consumer-path pre-flight (INCLUDE_PATH), and only it.')
-        print('      (E11, E12)')
+        print('      (E11, E12); and licence publication is a fail-closed switch: HELD ships no LICENSE or')
+        print('      NOTICE and states the reservation, GRANTED ships canonical Apache-2.0 and NOTICE (E13).')
         return 0
     finally:
         shutil.rmtree(work, ignore_errors=True)

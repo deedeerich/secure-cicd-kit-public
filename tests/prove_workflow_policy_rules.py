@@ -24,6 +24,14 @@ WHAT IT PROVES
     ZERO   no workflow files: the script exits non-zero and records files_scanned=0, and the posture
            step, run as shipped, routes that EVIDENCE_UNTRUSTED (unavailable, not clean)
     CONTROL a clean workflow passes (rc 0, no ERROR)
+    TRUSTED (consumer defect D-B, workbench run 47006682164 on kit c7547ed) `trusted_orgs` is the list of
+           owners EXEMPT from SHA pinning, so fewer owners is STRICTER. The posture step, run as shipped:
+           empty (trust no owner, what docs/assurance/PINNING.md tells a regulated consumer to set), a
+           subset, a subset with other case and spacing, and the baseline reordered are each AT BASELINE
+           and route PROCEED; a list naming an owner the baseline does not is a weakening -- unattributed
+           it routes DECISION_REQUIRED, attributed (reason + authority) PROCEED_WITH_ADVISORY. c7547ed
+           compared the list as a literal and routed the empty list DECISION_REQUIRED.
+    MUTANT  the posture step with trusted_orgs compared as a literal again must fail the empty case
 
     PINNING SWEEP (ledger L82, O-23 -- added with the sweep, so it reads the REAL tree as well)
     R2C    a composite action's step by tag is an ERROR, as a workflow step is
@@ -32,6 +40,10 @@ WHAT IT PROVES
            `trusted_orgs` EMPTY (so no owner is exempt), finds ZERO references that are not
            SHA-pinned. On 2cd078e it found 161. The stricter rules the gate does not hold --
            templates/, the version comment matching the SHA -- are tests/check_action_pins.py.
+    OWN    (workbench adoption K11, 2026-12-02) the gate's own job: every actions/checkout step sets
+           `persist-credentials: false` (the gate reads files; a token left in .git/config is a token
+           any later step, or any tool it runs, can use), and every `pip install` names an exact version
+           (PyYAML was unpinned while the Dependabot reusable pinned pyyaml==6.0.3)
     DOGFOOD self-test's `dogfood-policy` job calls the gate with `require_sha_pinning: true` and
            `soft_fail: false` (or the defaults), and carries no weakening record: the dated
            exception was removed by the sweep, not re-dated
@@ -210,8 +222,22 @@ def main():
             bad.append('TREE the gate refused this repository for another reason (rc=%s): %s'
                        % (rc, out[-600:]))
 
-        # DOGFOOD: the self-test calls the gate at baseline, with no dated exception left.
+        # OWN: the gate's own job holds what it would ask of a consumer (K11).
         import yaml
+        wdoc = yaml.safe_load(io.open(os.path.join(ROOT, WF), encoding='utf-8')) or {}
+        own = []
+        for jname, job in sorted((wdoc.get('jobs') or {}).items()):
+            for st in job.get('steps') or []:
+                if str(st.get('uses', '')).startswith('actions/checkout@') and                         (st.get('with') or {}).get('persist-credentials') is not False:
+                    own.append('%s: a checkout without persist-credentials: false' % jname)
+                for m in re.finditer(r'pip install(?:\s+-{1,2}[\w-]+)*((?:\s+[^\s-][^\s]*)+)', str(st.get('run') or '')):
+                    for pkg in m.group(1).split():
+                        if not re.match(r'^[A-Za-z0-9_.\[\]-]+==\d', pkg):
+                            own.append('%s: pip installs %r without an exact version' % (jname, pkg))
+        print('  %-36s %s' % ('OWN checkout and pip pins', 'ok' if not own else 'WRONG'))
+        bad += ['OWN ' + x for x in own]
+
+        # DOGFOOD: the self-test calls the gate at baseline, with no dated exception left.
         sdoc = yaml.safe_load(io.open(os.path.join(ROOT, SELF_TEST), encoding='utf-8')) or {}
         dog = ((sdoc.get('jobs') or {}).get('dogfood-policy') or {})
         w = dog.get('with') or {}
@@ -272,6 +298,7 @@ def main():
             print('  %-36s routing=%s' % (label, route))
             if route != want:
                 bad.append('%s: the posture step routed %r, want %s' % (label, route, want))
+        bad += check_trusted_orgs(bash, post, ctx, work)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     for b in bad:
@@ -281,6 +308,67 @@ def main():
     print('PASS: every policy rule refuses its seeded violation, including a reusable-workflow call,')
     print('      container, service and docker:// images, and inputs.* in run; zero files is not green.')
     return 0
+
+
+BASE_ORGS = 'actions,github,azure,docker,hashicorp'
+TRUSTED_CASES = [
+    # label, trusted_orgs, weakening_reason, weakening_authority, expected route, expected record state
+    ('TRUSTED baseline', BASE_ORGS, '', '', 'PROCEED', 'WEAKENING_AT_BASELINE'),
+    ('TRUSTED empty', '', '', '', 'PROCEED', 'WEAKENING_AT_BASELINE'),
+    ('TRUSTED narrower', 'actions,github', '', '', 'PROCEED', 'WEAKENING_AT_BASELINE'),
+    ('TRUSTED narrower case/space', ' Actions , GITHUB ,', '', '', 'PROCEED', 'WEAKENING_AT_BASELINE'),
+    ('TRUSTED reordered', 'hashicorp,docker,azure,github,actions', '', '', 'PROCEED', 'WEAKENING_AT_BASELINE'),
+    ('TRUSTED broader', BASE_ORGS + ',someone', '', '', 'DECISION_REQUIRED', 'CONTROL_RECONFIGURED'),
+    ('TRUSTED other owner only', 'someone', '', '', 'DECISION_REQUIRED', 'CONTROL_RECONFIGURED'),
+    ('TRUSTED wildcard', '*', '', '', 'DECISION_REQUIRED', 'CONTROL_RECONFIGURED'),
+    ('TRUSTED broader attributed', BASE_ORGS + ',someone', 'vendor X tags only', 'Dana Example',
+     'PROCEED_WITH_ADVISORY', 'CONTROL_RECONFIGURED'),
+]
+# The c7547ed shape: the list compared as a literal string.
+TRUSTED_MUTANT_OLD = 'posture trusted_orgs            SCOPE_NARROWED   "subset:'
+TRUSTED_MUTANT_NEW = 'posture trusted_orgs            SCOPE_NARROWED   "'
+
+
+def trusted_route(bash, post, ctx, work, label, orgs, reason, authority):
+    import _step_harness as H
+    import json
+    ws = os.path.join(work, 'trusted-%d' % abs(hash((label, orgs, post.get('run')))))
+    os.makedirs(ws, exist_ok=True)
+    pc = dict(ctx, **{'steps.policy.outcome': 'success', 'steps.policy.outputs.files_scanned': '3',
+                      'inputs.trusted_orgs': orgs, 'inputs.weakening_reason': reason,
+                      'inputs.weakening_authority': authority})
+    out = H.run(bash, post, pc, ws)['outputs']
+    state = None
+    try:
+        for w in json.loads(out.get('weakenings') or '[]'):
+            if w.get('input') == 'trusted_orgs':
+                state = w.get('state')
+    except ValueError:
+        state = 'UNREADABLE'
+    return out.get('routing_result'), state
+
+
+def check_trusted_orgs(bash, post, ctx, work):
+    """D-B: fewer trusted owners is stricter, never a weakening; an owner beyond the baseline is one."""
+    bad = []
+    for label, orgs, reason, authority, want, want_state in TRUSTED_CASES:
+        route, state = trusted_route(bash, post, ctx, work, label, orgs, reason, authority)
+        print('  %-36s routing=%s trusted_orgs=%s' % (label, route, state))
+        if route != want:
+            bad.append('%s: trusted_orgs=%r routed %r, want %s' % (label, orgs, route, want))
+        if state != want_state:
+            bad.append('%s: trusted_orgs=%r recorded %r, want %s' % (label, orgs, state, want_state))
+    run = post.get('run') or ''
+    if run.count(TRUSTED_MUTANT_OLD) != 1:
+        bad.append('MUTANT: the posture step does not compare trusted_orgs as a subset (%r)' % TRUSTED_MUTANT_OLD)
+        return bad
+    mutant = dict(post, run=run.replace(TRUSTED_MUTANT_OLD, TRUSTED_MUTANT_NEW))
+    route, _state = trusted_route(bash, mutant, ctx, work, 'MUTANT', '', '', '')
+    print('  %-36s routing=%s -> %s' % ('MUTANT literal compare, empty', route,
+                                        'caught' if route != 'PROCEED' else 'SURVIVED'))
+    if route == 'PROCEED':
+        bad.append('MUTANT: trusted_orgs compared as a literal survived the empty case')
+    return bad
 
 
 if __name__ == '__main__':

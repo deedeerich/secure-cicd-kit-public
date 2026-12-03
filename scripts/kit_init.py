@@ -123,6 +123,11 @@ LOCK = '.kit/kit-init.lock.json'
 SETTINGS = '.kit/settings.json'
 ENV_SPEC = '.kit/environments.json'
 CHECKLIST = '.kit/ADOPTION_CHECKLIST.md'
+# The repository policy register (POLICY_REGISTER.md). The gate's rung comes ONLY from a register, read from the
+# protected default branch; .kit/settings.json records the level but the gate never reads it. So a level above
+# crawl is written here too (workbench adoption K1, 2026-12-02), or `--adoption-level run` would run at crawl.
+REGISTER = '.security/policy-registration.json'
+REGISTER_DECISION_DAYS = 182   # a tightening decision is re-decided twice a year; expired -> DECISION_REQUIRED
 BLOCK_BEGIN = '# >>> kit-init managed block: edit outside it; to own it, delete both marker lines'
 BLOCK_END = '# <<< kit-init managed block'
 HEADER = ('# kit-init: generated from %s at kit %s. Re-run kit init to update it; once you edit\n'
@@ -291,6 +296,39 @@ def _with_insert(text, job, entries):
             lines[i + 1:i + 1] = ['      %s: %s' % (k, v) for k, v in entries]
             return '\n'.join(lines)
     return text
+
+
+def register_doc(repo, level, authority, role, started_on, reviewers, kit_sha):
+    """The repository policy register for a level above crawl (K1): one tier-less entry, rung = level at every
+    tier, attributed to the person who decided. A pull request and an unnamed run are evaluated at prod (the
+    register's default merge reach), so the level holds on every pull request and every push."""
+    import datetime
+    start = datetime.date.fromisoformat(started_on)
+    slug = re.sub(r'[^a-z0-9]+', '-', repo.lower()).strip('-') or 'repository'
+    expires = (start + datetime.timedelta(days=REGISTER_DECISION_DAYS)).isoformat()
+    why = ('kit init --adoption-level %s: the team chose to start at %s; %s' % (level, level, {
+        'walk': 'a finding at the production threshold owes a decision (DECISION_REQUIRED) on every pull request and push',
+        'run': 'a finding at the production threshold blocks every pull request and push'}[level]))
+    return {
+        'schema_version': 2,
+        'register_id': '%s-repository' % slug,
+        'notes': 'Written by kit init (POLICY_REGISTER.md) because the adoption level is %s: the gate reads its rung '
+                 'ONLY from this file on the protected default branch, never from .kit/settings.json and never from a '
+                 'pull request. It may only tighten. Re-decide it before decision.expires: an expired decision routes '
+                 'DECISION_REQUIRED (POLICY_DECISION_EXPIRED). The pull request that adds it is the review; if the '
+                 'named authority is not the person who decided, correct sign_off and decision before merging.' % level,
+        'sign_off': {'by': authority, 'role': role, 'date': started_on,
+                     'reference': 'kit init --adoption-level %s, %s: the pull request that adds this file' % (level, started_on)},
+        'proposed_by': 'kit init (scripts/kit_init.py) at kit %s' % kit_sha[:12],
+        'environment_names': {'development': 'dev', 'staging': 'uat', 'production': 'prod'},
+        'policies': [{
+            'id': '%s-%s-all-tiers' % (slug, level),
+            'scope': {},
+            'rung': level,
+            'decision': {'authority': authority, 'approver_role': role, 'reason': why, 'decided_on': started_on,
+                         'expires': expires, 'environment_reviewers': list(reviewers)},
+        }],
+    }
 
 
 def render_template(name, kit_repo, kit_sha, generated, tweak=None):
@@ -555,7 +593,10 @@ def checklist(ctx):
         L.append('| `%s` | %s |' % (path, 'yours: kit init keeps it as you left it' if path in kept else
                                        ('not written: you chose to customise it (the draft is `%s`)' % CODEOWNERS_PROPOSED
                                         if (ctx.get('co') or {}).get('mode') == 'customise' else
-                                        'kit init wrote a complete default; edit it freely (kit init then only proposes)')
+                                        ('kit init wrote a DRAFT with placeholder teams: replace them (step below); '
+                                         'edit it freely (kit init then only proposes)'
+                                         if '@YOUR_ORG/' in ctx['codeowners'] else
+                                         'kit init wrote a complete default; edit it freely (kit init then only proposes)'))
                                        if path == ctx['co_rel']
                                        else 'kit init: re-running updates it until you edit it'))
     if ctx['preserved']:
@@ -705,7 +746,36 @@ def checklist(ctx):
          'a value (environment, then repository, then organisation), so set each at the level shown: '
          '[SETTINGS_PRECEDENCE.md](%sdocs/adoption/SETTINGS_PRECEDENCE.md).' % kit_url)
     ad = ctx.get('adoption') or {}
-    if ad:
+    reg = ctx.get('register') or {}
+    if ad and ad.get('level') != 'crawl':
+        # K1/K2 (workbench adoption 2026-12-02): above crawl there is no crawl clock, and the level is real only
+        # once the register is on the protected default branch.
+        lvl = ad.get('level')
+        if reg.get('written'):
+            how = ['', '- kit init wrote `%s`: rung **%s** at every tier, decided by `%s` (%s), reviewers %s, until '
+                   '**%s**.' % (REGISTER, lvl, reg['authority'], reg.get('role'), ', '.join(
+                       '`%s`' % r for r in reg.get('reviewers') or []), reg.get('expires')),
+                   '- If `%s` is not the person who decided, correct `sign_off` and `decision` in that file before '
+                   'merging: merging this pull request under CODEOWNERS review is the sign-off.' % reg['authority'],
+                   '- The gate reads the register from the protected default branch only, so the level takes effect on '
+                   'the first run after this pull request merges. Until then every run (this one too) is crawl.',
+                   '- Check it: `python3 scripts/policy_registration.py --validate %s --origin repository` (from the '
+                   'kit), and after the merge the run summary shows `rung_effective: %s`.' % (REGISTER, lvl),
+                   '- Re-decide it before %s: an expired decision routes `DECISION_REQUIRED` (POLICY_DECISION_EXPIRED).'
+                   % reg.get('expires')]
+        else:
+            how = ['', '- The register was **NOT written**: kit init does not know who decided (the repository owner '
+                   'is unknown). Re-run with `--policy-authority "<name>"` (and `--repo ORG/REPO`), or copy the kit\'s '
+                   '`templates/policy-registration.example.json` to `%s` with `"rung": "%s"`.' % (REGISTER, lvl),
+                   '- Without it every run is crawl, whatever `.kit/settings.json` says.']
+        step('Know your adoption level and what sets it',
+             'This repository starts at **%s** (%s). The policy register `%s` is what sets it.' % (
+                 lvl, ad.get('source'), REGISTER), how,
+             'The gate takes its rung ONLY from the policy register ([POLICY_REGISTER.md](%sdocs/adoption/'
+             'POLICY_REGISTER.md)); `.kit/settings.json` records the level for kit init and nothing else. %s'
+             % (kit_url, 'At walk a finding at the production threshold owes a decision (`DECISION_REQUIRED`).'
+                if lvl == 'walk' else 'At run a finding at the production threshold blocks.'))
+    elif ad:
         s = OS._date(ad.get('started_on'))
         import datetime as _dt
         when = (lambda w: (s + _dt.timedelta(weeks=w)).isoformat()) if s else (lambda w: '%d weeks after you start' % w)
@@ -718,7 +788,7 @@ def checklist(ctx):
               '- Hard maximum: **%s** (%d weeks, six months): escalated to the platform lead.'
               % (when(ad['crawl_weeks_maximum']), ad['crawl_weeks_maximum']),
               '', 'Nothing promotes or extends by itself: moving to walk is a policy-register change a person signs '
-              '(POLICY_REGISTER.md).'],
+              '(POLICY_REGISTER.md): re-run kit init with `--adoption-level walk`, which writes `%s`.' % REGISTER],
              'At crawl only secrets, known-exploited vulnerabilities and malicious packages block, so the team learns '
              'the results without being blocked by an old backlog. A deadline keeps report-only from becoming '
              'permanent (ROLLOUT_PLAN.md).')
@@ -765,6 +835,13 @@ def checklist(ctx):
              ['', 'Keep the kit-governed lines at the **end** (the last matching rule wins). Re-running kit init with '
               '`--codeowners default` writes the draft as it is instead.'],
              'Until a CODEOWNERS exists, no team owns the pipeline files, and code-owner review requires nobody.')
+    elif '@YOUR_ORG/' in ctx['codeowners']:
+        step('Check the CODEOWNERS kit init wrote (a draft: its teams are placeholders)',
+             'Read `%s`: a DRAFT whose kit-governed paths are owned by `@YOUR_ORG/...` placeholders (%s).' % (
+                 co.get('file', '.github/CODEOWNERS'), teams_line),
+             ['', 'It is not complete until the next step replaces the placeholders. To customise before it is written, '
+              'run kit init with `--codeowners customise`.'],
+             'A placeholder owns nothing: until it is replaced, code-owner review requires nobody on the pipeline files.')
     else:
         step('Check the CODEOWNERS kit init wrote',
              'Read `%s`: a complete default, owned by %s.' % (co.get('file', '.github/CODEOWNERS'), teams_line),
@@ -805,6 +882,20 @@ def checklist(ctx):
              ['', 'Re-run with `--appsec-team @<org>/<team> --platform-team @<org>/<team>`, or edit the block (kit init '
               'then keeps your edit).'],
              'A placeholder team owns nothing, so changes to the workflows and `.kit/` would need no review.')
+    if ctx.get('shape') == 'none':
+        # K13 and K3 (workbench adoption 2026-12-02): a scan-only repository gets no policy caller from kit init,
+        # and its gate job passes DECISION_REQUIRED and advisories (only a deploy refuses them).
+        step('Add the workflow policy caller and one aggregate check (this repository deploys nothing)',
+             'Copy the kit\'s `templates/policy.yml` to `.github/workflows/policy.yml`, and add the single '
+             'aggregate job that enforces the verdict; require the aggregate.',
+             ['', '- `templates/policy.yml`: pin it to `%s` like the other callers; it reports '
+              '`policy / Workflow policy`, which the application rulesets require (kit init does not write it).'
+              % ctx['kit_sha'],
+              '- The aggregate: [CONSUMER_AGGREGATE.md](%sdocs/adoption/CONSUMER_AGGREGATE.md). One job that needs '
+              'every other job and fails unless each succeeded and `routing_result` lets the change proceed.' % kit_url],
+             'The `security / Security gate` job fails on BLOCKED and EVIDENCE_UNTRUSTED only; it passes '
+             '`DECISION_REQUIRED` and every advisory because in a deploying repository the deploy refuses them. Here '
+             'nothing deploys, so without the aggregate a walk-level decision or an unaccepted advisory merges.')
     step('Make the security check and code-owner review required on %s (after the first green run)' % branch,
          'Require `security / Security gate` and code-owner review on `%s`.' % branch,
          ['', 'Settings > Rules > Rulesets, or `gh api -X POST repos/%s/rulesets --input ruleset.json` with the '
@@ -977,6 +1068,17 @@ CODEOWNERS_DEFAULT_HEAD = (
     '# CODEOWNERS written by kit init as a complete default (owner, 2026-11-07): nobody customised one, so the\n'
     '# organisation\'s approver teams own the kit-governed paths. It is yours now: edit it freely; kit init keeps\n'
     '# an edited CODEOWNERS and only proposes its lines (.kit/CODEOWNERS.proposed). The LAST matching rule wins.\n\n')
+# K5 (workbench adoption 2026-12-02): with no team known the block names @YOUR_ORG placeholders, which own nothing.
+# That file is a draft, never "a complete default"; the checklist keeps an open item until they are replaced.
+CODEOWNERS_PLACEHOLDER_HEAD = (
+    '# CODEOWNERS written by kit init as a DRAFT WITH PLACEHOLDER TEAMS: no org overlay and no --appsec-team /\n'
+    '# --platform-team named a team, so the @YOUR_ORG/... owners below are PLACEHOLDERS that own nothing. Until\n'
+    '# you replace them, code-owner review requires nobody on the pipeline files. Replace them (or re-run kit init\n'
+    '# with the teams); kit init keeps an edited CODEOWNERS and only proposes its lines. The LAST matching rule wins.\n\n')
+
+
+def codeowners_head(block):
+    return CODEOWNERS_PLACEHOLDER_HEAD if '@YOUR_ORG/' in block else CODEOWNERS_DEFAULT_HEAD
 
 
 def _co_regex(pat):
@@ -1203,12 +1305,34 @@ def build(opts):
                 'The rung the gate obeys comes from the policy register, crawl when there is none.'}
     if gov.get('ticket_routing'):
         settings['ticket_routing'] = gov['ticket_routing']
+    # K1: a level above crawl is a policy register entry, or the gate runs at crawl whatever settings.json says.
+    authority = (getattr(opts, 'policy_authority', None) or '').strip() or owner
+    register = {'written': False, 'level': adoption['level'], 'authority': authority or None}
+    if adoption['level'] != 'crawl':
+        if authority:
+            real = [t for t in (gov.get('reviewer_teams') or list(teams)) if t and not t.startswith('@YOUR_ORG/')]
+            reviewers = [t.lstrip('@').split('/')[-1] for t in real] or [authority]
+            role = (getattr(opts, 'policy_authority_role', None) or '').strip() or (
+                'repository-owner' if not getattr(opts, 'policy_authority', None) else 'security-lead')
+            doc = register_doc(repo, adoption['level'], authority, role, adoption['started_on'], reviewers, kit_sha)
+            import policy_registration as PRG
+            probs = PRG.validate(doc, PRG.ORIGIN_REPOSITORY, adoption['started_on'])
+            if probs:
+                raise Refusal(GENERATED_INVALID, 'the policy register kit init generated does not validate: %s'
+                              % '; '.join('%s %s' % p for p in probs), 'this is a kit defect: report it.')
+            files[REGISTER] = json.dumps(doc, indent=2) + '\n'
+            register.update(written=True, expires=doc['policies'][0]['decision']['expires'], role=role,
+                            reviewers=reviewers)
+        settings['policy_authority'] = getattr(opts, 'policy_authority', None) or None
+        settings['policy_authority_role'] = getattr(opts, 'policy_authority_role', None) or None
+    settings['policy_register'] = {'path': REGISTER, 'written': register['written']}
     files[SETTINGS] = json.dumps(settings, indent=2) + '\n'
     co_gov = (tuple((odoc.get('codeowners') or {}).get('governed_paths') or GOVERNED_PATHS),
               (odoc.get('codeowners') or {}).get('owners') or gov.get('reviewer_teams') or
               ([gov['app_team']] if gov.get('app_team') else None)) if governed else None
     return {'root': root, 'opts': opts, 'kit_repo': kit_repo, 'kit_sha': kit_sha, 'found': found, 'shape': shape,
             'shape_reason': why, 'host': host, 'repo': repo, 'spec': spec, 'files': files, 'teams': teams,
+            'register': register,
             'teams_written': list(teams), 'gov': gov, 'adoption': adoption, 'ticket_routing': gov.get('ticket_routing'),
             'hostinfo': hostinfo, 'codeowners': codeowners_block(found, teams[0], teams[1], co_gov),
             'inventory': inv, 'teams_state': teams_state, 'teams_seen': teams_seen}
@@ -1326,7 +1450,8 @@ def apply(ctx, write=True):
     present = [p for p in CODEOWNERS_PLACES if _read(root, p) is not None]
     co_rel = present[0] if present else '.github/CODEOWNERS'
     wrapped = '%s\n%s\n%s\n' % (BLOCK_BEGIN, ctx['codeowners'], BLOCK_END)
-    default_text = CODEOWNERS_DEFAULT_HEAD + wrapped
+    default_text = codeowners_head(ctx['codeowners']) + wrapped
+    placeholder = '@YOUR_ORG/' in ctx['codeowners']
     cur = _read(root, co_rel)
     legacy = co_rel + '#kit-init-block'   # a file an earlier kit init created holding only its block
     ours = cur is not None and ((co_rel in owned and sha(cur) == owned[co_rel]) or
@@ -1340,7 +1465,9 @@ def apply(ctx, write=True):
             _merge_file(root, CODEOWNERS_PROPOSED, default_text, owned, results, preserved, writes)
             results[co_rel] = 'not written: you chose to customise it (the draft is %s)' % CODEOWNERS_PROPOSED
         else:
-            writes[co_rel], results[co_rel] = default_text, 'created (a complete default from the org\'s approver teams)'
+            writes[co_rel], results[co_rel] = default_text, (
+                'created (a DRAFT: placeholder @YOUR_ORG teams own nothing until you replace them)' if placeholder
+                else 'created (a complete default from the org\'s approver teams)')
     elif ours:
         co['mode'] = 'default'
         if cur != default_text:
@@ -1487,7 +1614,8 @@ def load_previous(opts):
     for k in ('with_triage', 'with_api', 'automerge', 'outside_landing_zone'):
         if not getattr(opts, k) and s.get(k):
             setattr(opts, k, True)
-    for k in ('appsec_team', 'platform_team', 'app_team', 'dockerfile', 'site_dir'):
+    for k in ('appsec_team', 'platform_team', 'app_team', 'dockerfile', 'site_dir', 'policy_authority',
+              'policy_authority_role'):
         if not getattr(opts, k) and s.get(k):
             setattr(opts, k, s[k])
     if opts.deploy == 'auto' and s.get('deploy_requested') in ('container', 'static', 'none'):
@@ -1535,7 +1663,13 @@ def parser():
     ap.add_argument('--inventory-api', action='store_true',
                     help='also list environment, secret and variable NAMES with the token (never a value)')
     ap.add_argument('--adoption-level', choices=['crawl', 'walk', 'run'],
-                    help='start stricter than the org overlay\'s level (crawl by default); never lower')
+                    help='start stricter than the org overlay\'s level (crawl by default); never lower. Above crawl, '
+                    'kit init also writes the repository policy register (.security/policy-registration.json), the '
+                    'only thing the gate reads its rung from')
+    ap.add_argument('--policy-authority', help='the named person who decided the adoption level, for the policy '
+                    'register\'s sign_off and decision (default: the repository owner)')
+    ap.add_argument('--policy-authority-role', help='that person\'s role (default: repository-owner, or security-lead '
+                    'with --policy-authority)')
     ap.add_argument('--base', help='the branch the pull request targets and kit-init/<sha12> starts from (default: the '
                     'default branch), e.g. dev; it is added to the callers pull_request triggers so the gate runs on it')
     ap.add_argument('--dry-run', action='store_true', help='write the files only: no branch, no commit, no PR')

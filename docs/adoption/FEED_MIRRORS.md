@@ -16,6 +16,11 @@ Audience:      the owner, at work; the platform team that deploys into the secur
 Decision:      KDEC-032 (.context/products/secure-cicd-kit/decisions.md)
 ```
 
+**Licence terms of the mirrored data.** A mirror re-hosts upstream feeds (the Trivy databases, the NVD
+datafeed, OSV, the CISA KEV catalogue) under **their own terms**, for **internal use only**: keep every mirror
+private, never public. This product uses the NVD API but is not endorsed or certified by the NVD. Each feed's
+terms: [THIRD_PARTY_TOOLS.md](../THIRD_PARTY_TOOLS.md).
+
 Owner, 2026-10-27: *"release 4 could have the mirrors yes? I could have it in the security platform
 azure subscription"*.
 

@@ -2,7 +2,7 @@
 """Run a pinned IaC scanner over the seeded Terraform corpus and measure the range it can read.
 
     python -I tests/corpora/probe_iac_corpus.py --tool checkov --cmd "checkov" \
-        --tool-version 3.3.30 [--check | --write] [--out result.json]
+        --tool-version 3.4.3 [--check | --write] [--out result.json]
 
 THE MEASUREMENT (D-VF-4; tests/corpora/terraform_corpus.py says what a family is)
 

@@ -107,7 +107,7 @@ N9-N17, `check_kit_cloud_scope.py`, `check_settings_precedence.py`). No hosted d
 | No pools named is not a refusal; a non-empty reviewers rule at uat/prod always is (O-42b); the rollback runs the same read-back (O-42c); small-team self-approval, declared only in the overlay, said as `SMALL_TEAM_SELF_APPROVAL` | 03, 07 |
 | KIT_CLOUD is Azure-only and per environment; with two Azure clouds an unmapped environment is refused before sign-in | 07, 11 |
 | kit init detects the host, applies the overlay, starts at crawl with its clock, never overwrites a CODEOWNERS (proposes its lines, flags overriding rules), inventories the connectors, and says what/how/why per checklist item | 11 |
-| The AM template passes `JIRA_HOST` to both ticket jobs (instructions audit C2) | 11 |
+| The organisation overlay's template passes `JIRA_HOST` to both ticket jobs (instructions audit C2) | 11 |
 
 ## Unreleased — never a uat or prod deploy without a human approval (KDEC-042 PROPOSED, 2026-11-06)
 
